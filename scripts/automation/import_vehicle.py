@@ -11,7 +11,7 @@ import bpy
 from mathutils import Matrix, Vector
 
 sys.path.insert(0, str(Path(__file__).parent))
-from split_library import ROOT, checksum, verify, _inspect
+from split_library import ROOT, _inspect, checksum, verify
 
 
 def preview(car, folder, mesh):
@@ -139,22 +139,22 @@ def import_model(job, target):
         rotation_deg=turns * 90,
         missing_images=[],
     )
-    for k, v in dict(
-        model_asset_id=job["id"],
-        source_object=src["title"],
-        source_file=job["origins"][0]["file"],
-        a0_candidate_id=spec["id"],
-        a0_version=job["a0_version"],
-        market=spec["market"],
-        cab=spec["cab"],
-        bed_ft=spec["bed"],
-        review_at_import=job["review"],
-        geometry_sha256=mesh["sha256"],
-        fingerprint_version="catalog_blender/v1",
-        attribution=src["author"],
-        source_url=src["url"],
-        license_url=src["license_url"],
-    ).items():
+    for k, v in {
+        "model_asset_id": job["id"],
+        "source_object": src["title"],
+        "source_file": job["origins"][0]["file"],
+        "a0_candidate_id": spec["id"],
+        "a0_version": job["a0_version"],
+        "market": spec["market"],
+        "cab": spec["cab"],
+        "bed_ft": spec["bed"],
+        "review_at_import": job["review"],
+        "geometry_sha256": mesh["sha256"],
+        "fingerprint_version": "catalog_blender/v1",
+        "attribution": src["author"],
+        "source_url": src["url"],
+        "license_url": src["license_url"],
+    }.items():
         car[k] = v
     file = target / mesh["file"]
     if file.exists():

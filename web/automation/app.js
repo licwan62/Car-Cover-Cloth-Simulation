@@ -191,7 +191,10 @@ function rowActions(row, open) {
   };
 }
 function needsSpec(m) {
-  return m.vehicle_status !== "confirmed" && (!m.vehicle_id || m.warnings?.length || m.vehicle?.cab);
+  return (
+    m.vehicle_status !== "confirmed" &&
+    (!m.vehicle_id || m.warnings?.length || m.vehicle?.cab)
+  );
 }
 function cars() {
   filtered = data.models.filter(
@@ -207,7 +210,11 @@ function cars() {
         '<tr><td><input aria-label="选择车辆" type="checkbox" ' +
         (picked.has(m.id) ? "checked" : "") +
         "></td><td>" +
-        (m.preview ? '<img class="thumb" loading="lazy" alt="" src="/vehicle/'+esc(m.id)+'/side.webp">' : "") +
+        (m.preview
+          ? '<img class="thumb" loading="lazy" alt="" src="/vehicle/' +
+            esc(m.id) +
+            '/side.webp">'
+          : "") +
         esc(m.name) +
         "<br><small>" +
         esc(m.category) +
@@ -216,7 +223,11 @@ function cars() {
         [m.length_mm, m.width_mm, m.height_mm].join(" × ") +
         "</td><td>" +
         label(m.vehicle_status) +
-        (m.vehicle?.cab ? '<br><small>'+esc(m.vehicle.cab+' '+m.vehicle.bed+' ft')+'</small>' : '') +
+        (m.vehicle?.cab
+          ? "<br><small>" +
+            esc(m.vehicle.cab + " " + m.vehicle.bed + " ft") +
+            "</small>"
+          : "") +
         "</td><td>" +
         esc(m.size || "—") +
         "</td><td>" +
@@ -251,7 +262,11 @@ function drawer(row, html) {
   $("drawer").scrollTop = 0;
 }
 $("drawer").onclick = (e) => {
-  if (e.target === $("drawer")) $("drawer").close();
+  if (
+    e.target === $("drawer") &&
+    e.clientX < $("drawer").getBoundingClientRect().left
+  )
+    $("drawer").close();
 };
 $("drawer").onclose = () => focusRow?.focus();
 const summaryTask = (j) => link(j, j.atlas301 ? "301.svg" : "six.png");
@@ -425,22 +440,45 @@ function vehicle(m, r) {
   const vs = m.vehicle_candidates || [];
   const j = jobs.find(
     (j) =>
-      j.state === "done" && (
-        (j.model.id && [m.id,...(m.alias_ids||[])].includes(j.model.id)) ||
-        (m.origins||[]).some(o=>o.file===j.model.file && o.name===j.model.name) ||
-        (j.model.file === m.file && j.model.name === m.name)
-      ),
+      j.state === "done" &&
+      ((j.model.id && [m.id, ...(m.alias_ids || [])].includes(j.model.id)) ||
+        (m.origins || []).some(
+          (o) => o.file === j.model.file && o.name === j.model.name,
+        ) ||
+        (j.model.file === m.file && j.model.name === m.name)),
   );
   drawer(
     r,
     "<h2>" +
       esc(m.name) +
       "</h2>" +
-      (m.preview ? '<img class="vehicleView" alt="侧视图" src="/vehicle/'+esc(m.id)+'/side.webp">' : "") +
-      (m.rear_preview ? '<details><summary>另一侧视图</summary><img class="vehicleView" alt="另一侧" src="/vehicle/'+esc(m.id)+'/rear.png"></details>' : "") +
-      (m.asset_id ? '<p>永久 ID　<code>'+esc(m.id)+'</code>　<a download href="/vehicle/'+esc(m.id)+'/model.blend">下载单车 .blend</a></p><p>原名　'+esc(m.original_name)+'</p>' : "") +
-      (m.source ? '<p>来源　<a target="_blank" rel="noopener" href="'+esc(m.source.url)+'">'+esc(m.source.author+' · '+m.source.license)+'</a></p>' : "") +
-      '<p>' +
+      (m.preview
+        ? '<img class="vehicleView" alt="侧视图" src="/vehicle/' +
+          esc(m.id) +
+          '/side.webp">'
+        : "") +
+      (m.rear_preview
+        ? '<details><summary>另一侧视图</summary><img class="vehicleView" alt="另一侧" src="/vehicle/' +
+          esc(m.id) +
+          '/rear.png"></details>'
+        : "") +
+      (m.asset_id
+        ? "<p>永久 ID　<code>" +
+          esc(m.id) +
+          '</code>　<a download href="/vehicle/' +
+          esc(m.id) +
+          '/model.blend">下载单车 .blend</a></p><p>原名　' +
+          esc(m.original_name) +
+          "</p>"
+        : "") +
+      (m.source
+        ? '<p>来源　<a target="_blank" rel="noopener" href="' +
+          esc(m.source.url) +
+          '">' +
+          esc(m.source.author + " · " + m.source.license) +
+          "</a></p>"
+        : "") +
+      "<p>" +
       esc(m.file) +
       " · " +
       m.length_mm +
@@ -458,8 +496,16 @@ function vehicle(m, r) {
       esc(data.market) +
       " 车型关联</h3><p>" +
       esc(m.vehicle_reason) +
-      (m.suggested_id && !m.vehicle_id ? '<br>建议核对　'+esc(m.suggested_id) : '') +
-      (m.cross_market?.length ? '<details><summary>其他市场线索 · '+m.cross_market.length+'</summary>'+m.cross_market.map(esc).join('<br>')+'</details>' : '') +
+      (m.suggested_id && !m.vehicle_id
+        ? "<br>建议核对　" + esc(m.suggested_id)
+        : "") +
+      (m.cross_market?.length
+        ? "<details><summary>其他市场线索 · " +
+          m.cross_market.length +
+          "</summary>" +
+          m.cross_market.map(esc).join("<br>") +
+          "</details>"
+        : "") +
       '</p><select id="vid">' +
       option("", "恢复自动匹配") +
       vs
@@ -679,7 +725,8 @@ async function load() {
     " 份缝纫 SVG";
   if (tab === "library") assetRows();
   $("overview").innerHTML +=
-    '<button data-f="audit">车型与规格待核 ' + data.models.filter(needsSpec).length +
+    '<button data-f="audit">车型与规格待核 ' +
+    data.models.filter(needsSpec).length +
     '</button><button data-f="vehicle">未关联车型 ' +
     data.models.filter((m) => !m.vehicle_id).length +
     '</button><button data-f="核对缝纫版">缝纫候选</button><button data-f="核对图纸">图纸候选</button>';
@@ -986,9 +1033,11 @@ async function poll(force = false) {
     if (state.error) toast(state.error);
     await load();
     if (changed && state.imported && !state.error) {
-      $("q").value=state.imported;
-      $("category").value=$("filter").value="";
-      page=0; cars(); show("setup");
+      $("q").value = state.imported;
+      $("category").value = $("filter").value = "";
+      page = 0;
+      cars();
+      show("setup");
       toast("新模型已入库，打开记录核对车型和方向");
     }
   }
@@ -1012,54 +1061,134 @@ async function poll(force = false) {
   }
   summary();
 }
-$("modelReview").onclick=()=>{
-  const rows=[["永久 ID","标准名称","关联 ID","建议 ID","核对说明","候选","其他市场","单车路径"]];
-  for(const m of data.models.filter(needsSpec)){
-    rows.push([m.id,m.name,m.vehicle_id,m.suggested_id,[m.vehicle_reason,...m.warnings].join(" · "),m.vehicle_candidates.map(v=>v.id).join(" / "),m.cross_market?.join(" / "),m.file]);
+$("modelReview").onclick = () => {
+  const rows = [
+    [
+      "永久 ID",
+      "标准名称",
+      "关联 ID",
+      "建议 ID",
+      "核对说明",
+      "候选",
+      "其他市场",
+      "单车路径",
+    ],
+  ];
+  for (const m of data.models.filter(needsSpec)) {
+    rows.push([
+      m.id,
+      m.name,
+      m.vehicle_id,
+      m.suggested_id,
+      [m.vehicle_reason, ...m.warnings].join(" · "),
+      m.vehicle_candidates.map((v) => v.id).join(" / "),
+      m.cross_market?.join(" / "),
+      m.file,
+    ]);
   }
-  const value=rows.map(r=>r.map(x=>'"'+String(x??"").replace(/^[=+@-]/,"'$&").replaceAll('"','""')+'"').join(",")).join("\r\n");
-  const a=document.createElement("a");
-  a.href=URL.createObjectURL(new Blob(["\ufeff",value],{type:"text/csv;charset=utf-8"}));
-  a.download="车型与规格待核.csv"; a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+  const value = rows
+    .map((r) =>
+      r
+        .map(
+          (x) =>
+            '"' +
+            String(x ?? "")
+              .replace(/^[=+@-]/, "'$&")
+              .replaceAll('"', '""') +
+            '"',
+        )
+        .join(","),
+    )
+    .join("\r\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(
+    new Blob(["\ufeff", value], { type: "text/csv;charset=utf-8" }),
+  );
+  a.download = "车型与规格待核.csv";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 };
-$("importVehicle").onclick=async()=>{
-  const btn=$("importVehicle");
-  drawer(btn,'<h2>从 Sketchfab 导入</h2><p>使用本机 Blender 插件的登录状态。仅导入可下载的自包含 GLB，来源和署名随模型保存。导入前核对许可与车型版本。</p>'+
-    '<form id="sfForm"><label>模型网址<input type="url" required id="sfUrl" placeholder="https://sketchfab.com/3d-models/…"></label>'+
-    '<label>车型年<input id="sfYear" type="number" min="1900" max="2099" required placeholder="2022"></label>'+
-    '<label>搜索美国 A0 车型<input type="search" id="sfFind" placeholder="品牌、车型、驾驶室、货箱"></label>'+
-    '<label>目标规格<select id="sfCar" required size="7"></select></label>'+
-    '<label><input id="sfFlip" type="checkbox"> 反转车头方向</label>'+
-    '<p>程序按所选规格等比缩放，未确认前仅作候选。已有 UID 或同一几何会阻止重复导入。</p>'+
-    '<button class="primary" id="sfSend" disabled>下载并生成单车文件</button><p id="sfError" class="bad"></p></form>');
-  const form=$("sfForm");
-  const all=await api("specs");
+$("importVehicle").onclick = async () => {
+  const btn = $("importVehicle");
+  drawer(
+    btn,
+    "<h2>从 Sketchfab 导入</h2><p>使用本机 Blender 插件的登录状态。仅导入可下载的自包含 GLB，来源和署名随模型保存。导入前核对许可与车型版本。</p>" +
+      '<form id="sfForm"><label>模型网址<input type="url" required id="sfUrl" placeholder="https://sketchfab.com/3d-models/…"></label>' +
+      '<label>车型年<input id="sfYear" type="number" min="1900" max="2099" required placeholder="2022"></label>' +
+      '<label>搜索美国 A0 车型<input type="search" id="sfFind" placeholder="品牌、车型、驾驶室、货箱"></label>' +
+      '<label>目标规格<select id="sfCar" required size="7"></select></label>' +
+      '<label><input id="sfFlip" type="checkbox"> 反转车头方向</label>' +
+      "<p>程序按所选规格等比缩放，未确认前仅作候选。已有 UID 或同一几何会阻止重复导入。</p>" +
+      '<button class="primary" id="sfSend" disabled>下载并生成单车文件</button><p id="sfError" class="bad"></p></form>',
+  );
+  const form = $("sfForm");
+  const all = await api("specs");
   if (!form.isConnected) return;
-  const update=()=>{
-    const q=$("sfFind").value.toLowerCase().split(/\s+/).filter(Boolean);
-    const year=Number($("sfYear").value);
-    const items=all.filter(id=>q.every(k=>id.toLowerCase().includes(k))&&(!year||[...id.matchAll(/\b((?:19|20)\d{2})(?:-((?:19|20)\d{2}))?\b/g)].some(m=>+m[1]<=year&&year<=+(m[2]||m[1]))));
-    $("sfCar").innerHTML=items.slice(0,120).map(v=>option(v,v)).join("");
-    $("sfCar").selectedIndex=-1;
-    $("sfSend").disabled=true;
-    $("sfError").textContent=items.length>120?"仅展示前 120 条，请继续输入车名筛选。":items.length?"":"未找到匹配项";
+  const update = () => {
+    const q = $("sfFind").value.toLowerCase().split(/\s+/).filter(Boolean);
+    const year = Number($("sfYear").value);
+    const items = all.filter(
+      (id) =>
+        q.every((k) => id.toLowerCase().includes(k)) &&
+        (!year ||
+          [...id.matchAll(/\b((?:19|20)\d{2})(?:-((?:19|20)\d{2}))?\b/g)].some(
+            (m) => +m[1] <= year && year <= +(m[2] || m[1]),
+          )),
+    );
+    $("sfCar").innerHTML = items
+      .slice(0, 120)
+      .map((v) => option(v, v))
+      .join("");
+    $("sfCar").selectedIndex = -1;
+    $("sfSend").disabled = true;
+    $("sfError").textContent =
+      items.length > 120
+        ? "仅展示前 120 条，请继续输入车名筛选。"
+        : items.length
+          ? ""
+          : "未找到匹配项";
   };
-  $("sfFind").oninput=update;$("sfYear").oninput=update;update();
-  $("sfCar").onchange=()=>{$("sfSend").disabled=!$("sfCar").value};
-  form.onsubmit=async e=>{
+  $("sfFind").oninput = update;
+  $("sfYear").oninput = update;
+  update();
+  $("sfCar").onchange = () => {
+    $("sfSend").disabled = !$("sfCar").value;
+  };
+  form.onsubmit = async (e) => {
     e.preventDefault();
-    $("sfSend").disabled=true;
+    $("sfSend").disabled = true;
     try {
-      await api("import",{url:$("sfUrl").value,year:$("sfYear").value,vehicle_id:$("sfCar").value,reverse:$("sfFlip").checked});
-      busy=true;
-      if(form.isConnected) $("drawer").close();
+      await api("import", {
+        url: $("sfUrl").value,
+        year: $("sfYear").value,
+        vehicle_id: $("sfCar").value,
+        reverse: $("sfFlip").checked,
+      });
+      busy = true;
+      if (form.isConnected) $("drawer").close();
       toast("正在下载并生成模型，完成后会定位到新车");
       await poll();
-    } catch(err) {if(form.isConnected){$("sfSend").disabled=false;$("sfError").textContent=err.message}else toast(err.message)}
+    } catch (err) {
+      if (form.isConnected) {
+        $("sfSend").disabled = false;
+        $("sfError").textContent = err.message;
+      } else toast(err.message);
+    }
   };
 };
-show(location.hash==="#models"?"setup":"tasks");
-load().finally(() => {
+function navigateModel() {
+  const hash = location.hash.slice(1);
+  if (!["models", "review", "pending"].includes(hash) && !/^m-[a-f0-9]{20,32}$/.test(hash)) return;
+  show("setup");
+  $("category").value = "";
+  $("filter").value = hash === "review" ? "audit" : hash === "pending" ? "vehicle" : "";
+  $("q").value = hash.startsWith("m-") ? hash : "";
+  page = 0;
+  cars();
+}
+window.addEventListener("hashchange", navigateModel);
+show("tasks");
+load().then(navigateModel).finally(() => {
   poll(true);
   setInterval(
     () => poll().catch(() => ($("status").textContent = "本地服务未连接")),

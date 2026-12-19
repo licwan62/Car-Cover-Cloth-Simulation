@@ -769,11 +769,50 @@ iframe {
   }
 }
 
-.thumb {float:left;width:92px;height:44px;object-fit:contain;margin-right:10px}
-.vehicleView {display:block;max-width:100%;background:var(--head);border-radius:8px}
-#sfForm label {display:block;margin:16px 0 8px}
-#sfForm input:not([type=checkbox]),#sfForm select {display:block;width:100%;margin:6px 0}
-#sfCar {height:190px;padding:4px}
-#sfCar option {padding:5px}
-#cars td:nth-child(2) {min-width:254px}
-@media(max-width:760px){#drawer{width:94vw}.thumb{width:74px}#cars td:nth-child(2){min-width:196px}}
+.thumb {
+  float: left;
+  width: 92px;
+  height: 44px;
+  object-fit: contain;
+  margin-right: 10px;
+}
+.vehicleView {
+  display: block;
+  max-width: 100%;
+  background: var(--head);
+  border-radius: 8px;
+}
+#sfForm label {
+  display: block;
+  margin: 16px 0 8px;
+}
+#sfForm input:not([type="checkbox"]),
+#sfForm select {
+  display: block;
+  width: 100%;
+  margin: 6px 0;
+}
+#sfCar {
+  height: 190px;
+  padding: 4px;
+}
+#sfCar option {
+  padding: 5px;
+}
+#cars td:nth-child(2) {
+  min-width: 254px;
+  max-width: 350px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 760px) {
+  #drawer {
+    width: 94vw;
+  }
+  .thumb {
+    width: 74px;
+  }
+  #cars td:nth-child(2) {
+    min-width: 196px;
+  }
+}

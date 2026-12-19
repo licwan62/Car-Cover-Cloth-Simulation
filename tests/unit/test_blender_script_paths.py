@@ -37,10 +37,20 @@ class BlenderScriptPathTests(unittest.TestCase):
 
     def test_blender_scripts_use_unique_stage_numbers(self) -> None:
         # 0xx pipeline, 1xx marks, 2xx collision, 3xx export.
+        # Menu utilities and the shared view module are outside the numbered pipeline.
+        utilities = {"apply_scene_cloth.py", "collections_to_scenes.py",
+                     "line_up.py", "resize_vehicle.py"}
+        menu = (SCRIPTS / "startup/car_cover_tools.py").read_text(encoding="utf-8")
+        for utility in utilities:
+            self.assertIn(utility, menu)
+            self.assertTrue((BLENDER / utility).is_file())
+        self.assertTrue((BLENDER / "_fit_views.py").is_file())
         for folder in (BLENDER, CONFIG_DRIVEN):
             stages = []
             for path in folder.glob("*.py"):
                 with self.subTest(path=path.name):
+                    if folder == BLENDER and path.name in utilities | {"_fit_views.py"}:
+                        continue
                     match = SCRIPT_NAME.fullmatch(path.name)
                     self.assertIsNotNone(match)
                     stages.append(match["stage"])

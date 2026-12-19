@@ -39,7 +39,7 @@ def near(a, b):
     return max(abs(a[0] - b[0]), abs(a[1] - b[1])) < EPS
 
 
-def parse_path(data, *, allow_closed_subpaths=False):
+def parse_path(data, *, allow_closed_subpaths=False, open_stroke=False):
     """Return closed contour segments (start, end, cubic-controls-or-None)."""
     if TOKEN.sub("", data).replace(",", "").strip():
         raise ValueError("Invalid SVG path data")
@@ -123,6 +123,8 @@ def parse_path(data, *, allow_closed_subpaths=False):
         if controls is not None or not near(cursor, end):
             segments.append((cursor, end, controls))
         cursor, previous = end, kind
+    if open_stroke and segments:
+        return segments
     if not closed and segments and max(abs(a - b) for a, b in zip(cursor, start)) <= 0.015:
         # Illustrator sometimes omits Z after returning to the start to export precision.
         if not near(cursor, start):
@@ -726,8 +728,6 @@ def source_tree(source, board=None, interactive=False):
         try:
             return read_ai(source)
         except (ValueError, OSError) as exc:
-            if not interactive:
-                raise
             original = str(exc).splitlines()[0]
     else:
         original = ""
@@ -745,8 +745,24 @@ def source_tree(source, board=None, interactive=False):
         raise ValueError(f"{original}。没有找到可用的拼片画板")
     if board and len(candidates)==1:
         return candidates[0]
+    if board is None:
+        # A PDF-compatible page may omit hidden geometry. Only a single
+        # unambiguous candidate on a production layer is eligible for fallback.
+        named = [g for g in candidates if g.get("data-layer") in {"panel","01_panel","panels","pattern-pieces"}]
+        if len(named)==1 and len(named[0])>=3:
+            return named[0]
+        if not named:
+            good=[]
+            for g in candidates:
+                try:
+                    convert_tree(deepcopy(g),compact=True)
+                except ValueError:
+                    continue
+                good.append(g)
+            if len(good)==1 and good[0].get("data-layer")=="lines":
+                return good[0]
     if not interactive:
-        raise ValueError("画板不唯一，请用图形界面选择")
+        raise ValueError("画板不唯一，请用 --board 0 选择画板")
     if __package__:
         from .pair_editor import choose_board
     elif __name__ == "__main__":
@@ -766,9 +782,14 @@ def convert_file(source, destination=None, front="right", scale=10.0, overwrite=
     if destination.exists() and not overwrite:
         raise FileExistsError(f"Output already exists: {destination}")
     root = source_tree(source, board, editor is not None)
+    if root.get("data-artboard") and feedback is not None:
+        feedback["board"] = root.get("data-artboard")
     output = convert_tree(root, front, scale, compact=compact, feedback=feedback,
                           ai_model=ai_model, confirm_ai=confirm_ai, confirm_trial=confirm_trial,
                           editor=editor, manual=manual)
+    if root.get("data-artboard"):
+        output.set("data-source-artboard",root.get("data-artboard"))
+        print(f"使用本地兼容画板第 {root.get('data-artboard')} 页，图层 {root.get('data-layer')}")
     ET.register_namespace("", SVG)
     ET.indent(output, space="  ")
     destination.parent.mkdir(parents=True, exist_ok=True)

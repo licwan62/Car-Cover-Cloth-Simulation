@@ -5,9 +5,10 @@ Run via blender -b --factory-startup --disable-autoexec --python-exit-code 1
 
 import hashlib
 import json
-from pathlib import Path
 import re
 import sys
+from pathlib import Path
+
 import bpy
 from mathutils import Vector
 
@@ -92,19 +93,19 @@ def split(item, stage):
     )
     bpy.context.view_layer.update()
     car = item["spec"] or {}
-    for key, val in dict(
-        model_asset_id=mid,
-        source_object=src["name"],
-        source_file=src["file"],
-        a0_candidate_id=car.get("id", ""),
-        a0_version=item["a0_version"],
-        cab=car.get("cab", ""),
-        bed_ft=car.get("bed", ""),
-        market=car.get("market", ""),
-        geometry_sha256=before["sha256"],
-        fingerprint_version="catalog_blender/v1",
-        review_at_import=item["review"],
-    ).items():
+    for key, val in {
+        "model_asset_id": mid,
+        "source_object": src["name"],
+        "source_file": src["file"],
+        "a0_candidate_id": car.get("id", ""),
+        "a0_version": item["a0_version"],
+        "cab": car.get("cab", ""),
+        "bed_ft": car.get("bed", ""),
+        "market": car.get("market", ""),
+        "geometry_sha256": before["sha256"],
+        "fingerprint_version": "catalog_blender/v1",
+        "review_at_import": item["review"],
+    }.items():
         obj[key] = val
     missing = []
     for img in bpy.data.images:

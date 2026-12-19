@@ -3,7 +3,6 @@ Reuses the official plugin's login and v3 request builder. Never writes credenti
 signed URLs or request headers to the workbench. Runs in a fresh Blender process.
 """
 
-import addon_utils
 import hashlib
 import json
 import re
@@ -12,6 +11,7 @@ import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
 
+import addon_utils
 import requests
 
 LIMIT = 1024**3
@@ -89,19 +89,19 @@ def fetch(uid, path):
                 raise ValueError("下载格式不符")
         partial.rename(dest)
     license = model.get("license") or {}
-    info = dict(
-        uid=uid,
-        title=model["name"],
-        url=model["viewerUrl"],
-        author=model["user"]["username"],
-        author_url=model["user"]["profileUrl"],
-        license=license.get("label", ""),
-        license_url=license.get("url", ""),
-        format=fmt,
-        file=dest.name,
-        bytes=dest.stat().st_size,
-        sha256=digest.hexdigest(),
-    )
+    info = {
+        "uid": uid,
+        "title": model["name"],
+        "url": model["viewerUrl"],
+        "author": model["user"]["username"],
+        "author_url": model["user"]["profileUrl"],
+        "license": license.get("label", ""),
+        "license_url": license.get("url", ""),
+        "format": fmt,
+        "file": dest.name,
+        "bytes": dest.stat().st_size,
+        "sha256": digest.hexdigest(),
+    }
     (path / "source.json").write_text(
         json.dumps(info, ensure_ascii=False, indent=2), encoding="utf8"
     )

@@ -2,18 +2,19 @@
 
 import hashlib
 import json
-from pathlib import Path
+import os
 import re
 import subprocess
 import sys
 import tempfile
-import os
+from pathlib import Path
 from urllib.parse import urlsplit
 
 if __package__:
     from . import batch, catalog_vehicles
 else:
-    import batch, catalog_vehicles
+    import batch
+    import catalog_vehicles
 
 ROOT = batch.ROOT
 HERE = Path(__file__).resolve().parent
@@ -52,6 +53,7 @@ def run(script, *args):
         stderr=subprocess.STDOUT,
         env={**os.environ, "PYTHONUTF8": "1"},
         timeout=1200,
+        check=False,
     )
     if p.returncode:
         lines = p.stdout.decode("utf8", "replace").splitlines()
@@ -92,25 +94,25 @@ def make_job(source, car, year, version, reverse=False):
     label = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "-", name)
     if len(label.encode()) > 63:
         raise ValueError("车型名过长，需人工缩写")
-    origin = dict(
-        id=mid,
-        name=source["title"],
-        file="blender/vehicle-sources/" + source["uid"] + "/" + source["file"],
-        collections=[],
-    )
-    return dict(
-        id=mid,
-        spec=car,
-        a0_version=version,
-        label=label,
-        category=car["body"].lower(),
-        review="新导入待核",
-        origins=[origin],
-        source=source,
-        options=[],
-        reverse=bool(reverse),
-        note="由网址与指定 A0 尺寸缩放，核对侧视图、车头方向、年款和配置后保存车型。",
-    )
+    origin = {
+        "id": mid,
+        "name": source["title"],
+        "file": "blender/vehicle-sources/" + source["uid"] + "/" + source["file"],
+        "collections": [],
+    }
+    return {
+        "id": mid,
+        "spec": car,
+        "a0_version": version,
+        "label": label,
+        "category": car["body"].lower(),
+        "review": "新导入待核",
+        "origins": [origin],
+        "source": source,
+        "options": [],
+        "reverse": bool(reverse),
+        "note": "由网址与指定 A0 尺寸缩放，核对侧视图、车头方向、年款和配置后保存车型。",
+    }
 
 
 def add(url, did, year, reverse=False, library=None):
@@ -122,7 +124,7 @@ def add(url, did, year, reverse=False, library=None):
     if did not in cars:
         raise ValueError("请指定 US 全量表中的 DIMENSION-ID")
     spec = cars[did]
-    stub = make_job(dict(uid=uid, title="", file=""), spec, year, src["version"])
+    stub = make_job({"uid": uid, "title": "", "file": ""}, spec, year, src["version"])
     dest = lib / stub["id"]
     if dest.exists():
         raise ValueError("此 Sketchfab UID 已在库中 " + stub["id"])

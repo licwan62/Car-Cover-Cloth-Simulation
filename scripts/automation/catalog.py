@@ -278,9 +278,17 @@ def confirm(
     """Persist either independent selection. None restores matching for that field."""
     with LOCK:
         data, links = load_catalog(), _links()
-        model = next((m for m in data["models"] if m["id"] == model_id), None)
+        model = next(
+            (
+                m
+                for m in data["models"]
+                if m["id"] == model_id or model_id in m.get("alias_ids", [])
+            ),
+            None,
+        )
         if model is None:
             raise ValueError("模型 ID 不存在")
+        model_id = model["id"]
         stat = (ROOT / model["file"]).stat()
         if (
             model.get("file_sha256")

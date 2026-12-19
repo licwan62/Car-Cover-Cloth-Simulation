@@ -30,14 +30,16 @@ git diff -- doc/qsync.sha256
 
 ## 新设备恢复
 
-建议使用 Windows、Python 3.13 和 Blender 5.2。在父目录运行以下命令，已有项目请先保护本地改动。
+建议使用 Windows、Python 3.13 和 Blender 5.2。建议放在较短路径下。部分视图的文件名较长，以下命令仅为新仓库启用 Git 长路径支持。已有项目请先保护本地改动，在仓库内执行 git config core.longpaths true。
 
 ~~~powershell
-git clone --depth 1 https://github.com/licwan62/Car-Cover-Cloth-Simulation.git "Car Cover Cloth Simulation"
+git clone --config core.longpaths=true --depth 1 https://github.com/licwan62/Car-Cover-Cloth-Simulation.git "Car Cover Cloth Simulation"
 Set-Location "Car Cover Cloth Simulation"
 git rev-parse HEAD
 New-Item -ItemType Directory -Force -Path AI,blender,output/simulation,output/debug,output/reports | Out-Null
-python -m pip install -r scripts/automation/requirements.txt -r web/requirements.txt pytest
+python -m pip install -r scripts/automation/requirements.txt -r web/requirements.txt pytest playwright
+python -m playwright install chromium
+python web/deploy/prepare_assets.py
 ~~~
 
 核对提交号，再按上表连接 Qsync，等待完整下载。仅在新设备执行无参数校验。脚本读取 AI、blender 下的 .ai 与 .blend 正式文件，以及 blender 下 textures、vehicle-library 和 vehicle-sources 的附件，按相对路径和 SHA-256 对比 doc/qsync.sha256。缺失、新增、不同都会返回非零。检查差异来源，勿直接刷新基线。其他附件仍需核对 Qsync 状态及 Blender 外部文件报告。
@@ -51,6 +53,6 @@ python -m pytest -q tests/unit tests/web
 - Blender 在偏好设置的文件路径 → 脚本目录中加入本机项目的 scripts，保存并重启。按需设置 BLENDER_EXE。打开 Truck Cover Lab、Universal Cover Lab 和 CustomCoverLab，检查「车衣工具」、关联库与缺失文件，特别是 collection/pickup.blend。
 - 恢复同级 all_cars_data 后运行 自动套车.cmd，刷新索引并核对车型、版型、PDF 与人工关联。选已知车型试跑一组，确认能导出视图。详见[工作台说明](../scripts/automation/README.md)。
 - AI 处理需要 Illustrator。桌面 PLT 导出需要 CorelDRAW。AI 辅助缝合通过 配置AI缝合.pyw 重新配置或设置 OPENAI_API_KEY，勿复制旧机 DPAPI 凭据。Sketchfab 下载需单独安装并登录对应插件。
-- Web 画板工具执行 python web/deploy/prepare_assets.py 重建前端依赖。Web PLT 导出需要 pdftops 和 pstoedit。详见[部署说明](../web/README.md)。
+- Web 画板测试需要上面安装的 Playwright Chromium 和前端依赖。Web PLT 导出需要 pdftops 和 pstoedit。详见[部署说明](../web/README.md)。
 
 校验清单只能证明两端所读文件是否一致，不能替代 NAS 备份。不要在两台设备同时编辑同一母版或工程。

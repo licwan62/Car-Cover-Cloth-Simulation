@@ -43,6 +43,7 @@ STRIPUPPER:'上插片',STRIPLOWER:'下插片',STRIPUPPER2:'左上插片',STRIPLO
 for(const [key,d] of Object.entries(data.panels)){
  const e=node('path',{d,class:'panel '+(/GREY|CENTER|STRIP/.test(key)?'cloth':'')});
  const b=e.getBBox();boxes[key]=b;
+ if(/^(UPPER|LOWER|TOP)\d+$/.test(key)) names[key]=(key.startsWith('UPPER')?'上侧片':key.startsWith('LOWER')?'下侧片':'顶插片')+key.replace(/\D/g,'');
  if(/END/.test(key)) names[key]=(key.startsWith('LEFT')?'左':'右')+((d.match(/C/g)||[]).length===2&&(d.match(/L/g)||[]).length===1?'月牙':'端片'+key.replace(/\D/g,''));
 }
 for(const p of data.pairs){
@@ -72,6 +73,7 @@ for(const [key,b] of Object.entries(boxes)){
   }
  }else if(key==='LOWERWHITE'||key==='UPPERWHITE'){
   label(x,b.y+b.height*(key==='LOWERWHITE'?.72:.28),key==='LOWERWHITE'?'下侧片':'上侧片')
+ }else if(/^(UPPER|LOWER|TOP)\d+$/.test(key)&&b.height>36*u&&b.width>95*u){label(x,y,names[key],.9)
  }else if(/END/.test(key)){
   const cres=names[key].endsWith('月牙');
   if(cres)label(x,b.y-63*u,names[key],.92);

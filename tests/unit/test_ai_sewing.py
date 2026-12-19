@@ -11,7 +11,7 @@ from scripts.illustrator import ai_sewing, generate_sewing_svg as svg
 from scripts.illustrator.sewing_feedback import summarize, dialog_summary
 
 
-SOURCE = svg.AI_DIR / "改1/V3_HAIL-test-拼片.svg"
+SOURCE = Path(__file__).resolve().parents[2] / "SVG/归档/AI/改1/V3_HAIL-test-拼片.svg"
 NEW = """<svg xmlns="http://www.w3.org/2000/svg" width="1400mm" height="800mm" viewBox="0 0 1400 800">
 <g id="custom"><rect width="1000" height="350" y="400"/>
 <rect width="500" height="250"/><rect width="500" height="250" x="600"/></g>

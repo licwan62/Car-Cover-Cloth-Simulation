@@ -90,8 +90,20 @@ class SewingSVGTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "closed"):
             svg.parse_path("M40 0H100L90 20H10L0 0H38")
 
-    def test_curved_end_uses_both_cubics_on_each_sewing_edge(self):
+    def curved_end_fixture(self):
+        # This archive now uses a polygon. Exercise the same corners with
+        # a two-cubic contour on each side, without editing the drawing.
         root = ET.parse(ROOT / "SVG/归档/AI/test/3XL_HAIL-拼片.svg").getroot()
+        end = root.find("./{*}polygon")
+        end.tag = f"{{{svg.SVG}}}path"
+        del end.attrib["points"]
+        end.set("d", "M680.41 1203.31 C640 1218 600 1220 574.2 1221.87 "
+                "C540 1224 500 1228 467.81 1228.82 V775.28 "
+                "C500 775 540 780 574.2 782.22 C600 784 640 790 680.41 800.80v402.52Z")
+        return root, end
+
+    def test_curved_end_uses_both_cubics_on_each_sewing_edge(self):
+        root, _ = self.curved_end_fixture()
         panels, seams, hems = svg.convert_tree(root, compact=True)
         panel = svg.contour(panels.find("./*[@id='PANEL_LEFTEND']"))
         self.assertEqual([bool(c) for _, _, c in panel], [True, True, False] * 2)
@@ -193,7 +205,7 @@ class SewingSVGTests(unittest.TestCase):
             self.assertEqual(a[-1][1:], b[0][1:])
 
     def test_pickup_overlay_and_mirrored_strips(self):
-        self.check_overlay("PKXL_HAIL", 3238.64)
+        self.check_overlay("PKXL_HAIL", 946.39 * 10000 / 2834.65)  # base in archive viewBox units
 
     def test_offset_overlay_with_short_closing_segment(self):
         self.check_overlay("4L-0_HAILai", 2596.55)
@@ -279,6 +291,15 @@ class SewingSVGTests(unittest.TestCase):
         for name, sign in (("改1/P0_HAIL-test", 1), ("test/PKXXL-645_HAIL", -1)):
             with self.subTest(name=name):
                 root = ET.parse(ROOT / f"SVG/归档/AI/{name}-拼片.svg").getroot()
+                if sign > 0:
+                    # The updated P0 is already balanced. Add 10 drawing
+                    # units to its left span, translating the attached strips.
+                    center = root.find(".//{*}rect")
+                    center.set("x", str(float(center.get("x"))-10))
+                    center.set("width", str(float(center.get("width"))+10))
+                    for strip in root.findall(".//{*}path"):
+                        if strip.get("d").startswith("M1314.71,"):
+                            strip.set("transform","translate(-10,0)")
                 source = ET.tostring(root)
                 with patch.object(reconstructed_seams, "fit_center", return_value=0):
                     original = svg.convert_tree(root)
@@ -418,8 +439,7 @@ class SewingSVGTests(unittest.TestCase):
         self.assertEqual(len(pieces["left-end-2"]), 5)
 
     def test_curved_end_with_vertical_closing_backtrack(self):
-        root = ET.parse(ROOT / "AI/改1/3XL_HAIL-拼片.svg").getroot()
-        panel = next(p for p in root if p.get("d", "").startswith("M687.69,1203.31"))
+        root, panel = self.curved_end_fixture()
         original = panel.get("d")
         panel.set("d", original.removesuffix("v402.52Z") + "Z")
         expected = ET.tostring(svg.convert_tree(root, compact=True))

@@ -3,10 +3,10 @@
 import csv
 import hashlib
 import json
-from pathlib import Path
 import re
 import sqlite3
 import tempfile
+from pathlib import Path
 
 LIBRARY = "blender/vehicle-library"
 ID = re.compile(r"m-[0-9a-f]{20,32}")
@@ -82,23 +82,23 @@ def scan(root):
             m["warnings"].append("有外部贴图待补")
         models.append(m)
         files.append(
-            dict(
-                file=relative,
-                bytes=stat.st_size,
-                mtime_ns=str(stat.st_mtime_ns),
-                sha256=a["file_sha256"],
-            )
+            {
+                "file": relative,
+                "bytes": stat.st_size,
+                "mtime_ns": str(stat.st_mtime_ns),
+                "sha256": a["file_sha256"],
+            }
         )
     missing = set(index["baseline"]) - ids
     if missing:
         raise ValueError("缺少已登记单车 " + ", ".join(sorted(missing)))
-    return dict(
-        models=sorted(models, key=lambda m: (m["category"], m["name"])),
-        issues=index["source_issues"],
-        blends=files,
-        blender="standalone/v1",
-        library=LIBRARY,
-    )
+    return {
+        "models": sorted(models, key=lambda m: (m["category"], m["name"])),
+        "issues": index["source_issues"],
+        "blends": files,
+        "blender": "standalone/v1",
+        "library": LIBRARY,
+    }
 
 
 def match(model, vehicles, market):
@@ -252,13 +252,13 @@ def export(data, dest, vehicles):
                     mid,
                     m["name"],
                     m["category"],
-                    dict(
-                        confirmed="人工确认",
-                        automatic="自动关联",
-                        review="待核",
-                        stale="需重核",
-                        unmatched="未匹配",
-                    )[m["vehicle_status"]],
+                    {
+                        "confirmed": "人工确认",
+                        "automatic": "自动关联",
+                        "review": "待核",
+                        "stale": "需重核",
+                        "unmatched": "未匹配",
+                    }[m["vehicle_status"]],
                     vid,
                     suggested,
                     v.get("cab"),
@@ -280,6 +280,7 @@ def export(data, dest, vehicles):
         finally:
             db.close()
         csv_file(tmp / "全部车型.csv", columns, records)
+        csv_file(tmp / "未关联车型.csv", columns, [r for r in records if not r[4]])
         csv_file(
             tmp / "车型与规格待核.csv",
             columns,
