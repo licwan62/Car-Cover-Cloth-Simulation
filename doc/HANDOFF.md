@@ -42,7 +42,7 @@ python -m playwright install chromium
 python web/deploy/prepare_assets.py
 ~~~
 
-核对提交号，再按上表连接 Qsync，等待完整下载。仅在新设备执行无参数校验。脚本读取 AI、blender 下的 .ai 与 .blend 正式文件，以及 blender 下 textures、vehicle-library 和 vehicle-sources 的附件，按相对路径和 SHA-256 对比 doc/qsync.sha256。缺失、新增、不同都会返回非零。检查差异来源，勿直接刷新基线。其他附件仍需核对 Qsync 状态及 Blender 外部文件报告。
+核对提交号，再按上表连接 Qsync，等待完整下载。仅在新设备执行无参数校验。脚本读取 AI、blender 下的 .ai 与 .blend 文件（含 AI/.bak 的老版母版），以及 blender 下 textures、vehicle-library 和 vehicle-sources 的附件，按相对路径和 SHA-256 对比 doc/qsync.sha256。缺失、新增、不同都会返回非零。检查差异来源，勿直接刷新基线。其他附件仍需核对 Qsync 状态及 Blender 外部文件报告。
 
 ~~~powershell
 python -X utf8 scripts/tools/check_qsync.py
@@ -51,7 +51,7 @@ python -m pytest -q tests/unit tests/web
 ~~~
 
 - Blender 在偏好设置的文件路径 → 脚本目录中加入本机项目的 scripts，保存并重启。按需设置 BLENDER_EXE。打开 Truck Cover Lab、Universal Cover Lab 和 CustomCoverLab，检查「车衣工具」、关联库与缺失文件，特别是 collection/pickup.blend。
-- 恢复同级 all_cars_data 后运行 自动套车.cmd，刷新索引并核对车型、版型、PDF 与人工关联。选已知车型试跑一组，确认能导出视图。详见[工作台说明](../scripts/automation/README.md)。
+- 恢复同级 all_cars_data 后运行 自动套车.cmd，点击「一键同步资料库」并核对车型、版型、PDF 与人工关联。选已知车型试跑一组，确认能导出视图。详见[工作台说明](../scripts/automation/README.md)。
 - AI 处理需要 Illustrator。桌面 PLT 导出需要 CorelDRAW。AI 辅助缝合通过 配置AI缝合.pyw 重新配置或设置 OPENAI_API_KEY，勿复制旧机 DPAPI 凭据。Sketchfab 下载需单独安装并登录对应插件。
 - Web 画板测试需要上面安装的 Playwright Chromium 和前端依赖。Web PLT 导出需要 pdftops 和 pstoedit。详见[部署说明](../web/README.md)。
 

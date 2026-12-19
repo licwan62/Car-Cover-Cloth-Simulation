@@ -1,0 +1,58 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>缝合核对</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#172f42;background:#f4f7f9;font:15px/1.6 "Microsoft YaHei",sans-serif}
+header,nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header{padding:17px 3%;background:white;position:sticky;top:0;border-bottom:1px solid #d7e1e6}
+h1{font-size:21px;margin:0 auto 0 0}button,input,select,a{font:inherit;border:1px solid #c9d7df;border-radius:6px;padding:6px 12px;background:white;color:inherit;text-decoration:none}
+button,a{cursor:pointer}button[aria-pressed=true],button:hover,a:hover{background:#116b63;color:white}
+main{padding:15px 3%}section{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(310px,100%),1fr));gap:14px;margin:15px 0}
+article{padding:14px;background:white;border:1px solid #dce5eb;border-radius:10px;overflow-wrap:anywhere}
+svg{display:block;width:100%;height:144px;background:#f6f9fb;margin:10px 0;border-radius:6px}
+h3{font-size:16px;margin:0}b{color:#116b63}.warn{color:#ad4218}small,p{color:#536978;font-size:13px;margin:4px 0}
+#more{display:block;margin:auto}#more[hidden]{display:none}details{margin-top:10px}summary{cursor:pointer;color:#17665f}article a{font-size:13px;display:inline-block;margin:6px 6px 0 0}
+</style>
+<header><h1>缝合核对</h1><input id="search" placeholder="搜索名称、路径或提示"><select id="group"><option value="">全部来源</option></select><select id="status"><option value="">全部状态</option></select>
+<label><input type="checkbox" id="archive" checked>含归档与备份</label><a href="核对结果.json" download>下载结果</a></header>
+<main><nav><button id="review">待处理</button><button id="all">全部文件</button><b id="count"></b></nav>
+<p>点开候选画板看轮廓。用「手动配对」选择原文件，AI 多画板可按页选择。兼容页只包含可见路径，成品仍需人工确认。</p>
+<section></section><button id="more">显示更多</button></main>
+<script>
+const {records,boards,thumbs}=__DATA__;
+const $=s=>document.querySelector(s),root=$('section');let flagged=true,shown=0,list=[];
+function el(tag,txt,parent){const n=document.createElement(tag);n.textContent=txt;parent.append(n);return n}
+function preview(k,parent){
+ if(!thumbs[k])return;
+ const [[x,y,w,h],d]=thumbs[k],pad=Math.max(w,h)*.04,ns='http://www.w3.org/2000/svg',s=document.createElementNS(ns,'svg'),p=document.createElementNS(ns,'path');
+ s.setAttribute('viewBox',[x-pad,y-pad,w+2*pad,h+2*pad].join(' '));p.setAttribute('d',d);p.setAttribute('fill','none');p.setAttribute('stroke','#226781');p.setAttribute('vector-effect','non-scaling-stroke');s.append(p);parent.append(s)
+}
+function next(){
+ for(const r of list.slice(shown,shown+24)){
+  const a=el('article','',root);
+  el('b',r.status+' · '+r.group+(r.page?' · 第 '+r.page+' 页':''),a).className=r.review?'warn':'';
+  el('h3',r.path.split(/[\\/]/).pop(),a);el('small',r.path,a);
+  const options=r.sha?boards.filter(b=>b.key===r.sha):[];
+  preview(r.thumb||options[0]?.thumb,a);
+  if(r.note)el('p',r.note,a);
+  if(r.count)el('p',r.count+' 块轮廓'+(r.pairs?' · '+r.pairs+' 对缝线':''),a);
+  if(r.report)el('a','缝合图',a).href=r.report;
+  el('a','源文件',a).href=r.source;
+  if(options.length){
+   const det=el('details','',a);el('summary',options.length+' 张候选图层',det);
+   det.ontoggle=()=>{if(!det.open||det.dataset.done)return;det.dataset.done='1';for(const b of options){el('p','第 '+b.page+' 页 · '+b.layer+' · '+b.status,det);preview(b.thumb,det)}}
+  }
+ }
+ shown+=24;$('#more').hidden=shown>=list.length
+}
+function update(){
+ const word=$('#search').value.toLowerCase();
+ const rows=records.filter(r=>($('#archive').checked||!r.archive)&&(!$('#group').value||r.group===$('#group').value)&&(!$('#status').value||r.status===$('#status').value)&&(r.path+' '+(r.note||'')).toLowerCase().includes(word));
+ const todo=rows.filter(r=>r.review);list=flagged?todo:rows;
+ $('#review').textContent='待处理 '+todo.length;$('#all').textContent='全部文件 '+rows.length;
+ $('#review').setAttribute('aria-pressed',flagged);$('#all').setAttribute('aria-pressed',!flagged);
+ $('#count').textContent=list.length+' 份 · 按文件内容去重 '+new Set(list.map(r=>r.digest)).size+' 份';
+ root.replaceChildren();shown=0;next()
+}
+for(const k of ['group','status']) for(const v of new Set(records.map(r=>r[k])))$('#'+k).add(new Option(v,v));
+$('#review').onclick=()=>{flagged=true;update()};$('#all').onclick=()=>{flagged=false;update()};$('#more').onclick=next;
+$('#status').onchange=()=>{flagged=false;update()};$('#group').onchange=update;$('#search').oninput=update;$('#archive').onchange=update;update()
+</script></html>

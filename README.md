@@ -32,6 +32,8 @@ doc/AGENT.md            完整设计依据
 
 在项目根目录运行以下命令。无参数时弹出文件选择窗口，也可以指定文件或目录。
 
+遇到无法确定的缝线，双击 [手动配对.pyw](手动配对.pyw) 打开图形编辑器。左键选 A，右键选 B，按 Enter 配对。保存后同版型会自动复用。[操作与校验说明](scripts/illustrator/README.md#本地配对与规则复用)
+
 ```powershell
 python optimize_svg.py
 python optimize_svg.py "SVG/示例/Dodge Challenger 495-125 (+12).svg"
@@ -331,4 +333,4 @@ blender --background --factory-startup --python-exit-code 1 --python tests/blend
 
 ## 自动套车工作台
 
-双击项目根目录的 [自动套车.cmd](自动套车.cmd) 即可启动本地工作台。支持扫描 collection、关联 A0 车型与缝纫 SVG、批量烘焙、任务内查看 301 六视图和打开本地资料目录。详见[使用说明](scripts/automation/README.md)。
+双击项目根目录的 [自动套车.cmd](自动套车.cmd) 即可启动本地工作台。支持按永久 ID 管理单车 .blend、从 Sketchfab 网址导入、关联 A0 车型与缝纫 SVG、批量烘焙、任务内查看 301 六视图和打开本地资料目录。详见[使用说明](scripts/automation/README.md)。

@@ -1178,20 +1178,27 @@ $("importVehicle").onclick = async () => {
 };
 function navigateModel() {
   const hash = location.hash.slice(1);
-  if (!["models", "review", "pending"].includes(hash) && !/^m-[a-f0-9]{20,32}$/.test(hash)) return;
+  if (
+    !["models", "review", "pending"].includes(hash) &&
+    !/^m-[a-f0-9]{20,32}$/.test(hash)
+  )
+    return;
   show("setup");
   $("category").value = "";
-  $("filter").value = hash === "review" ? "audit" : hash === "pending" ? "vehicle" : "";
+  $("filter").value =
+    hash === "review" ? "audit" : hash === "pending" ? "vehicle" : "";
   $("q").value = hash.startsWith("m-") ? hash : "";
   page = 0;
   cars();
 }
 window.addEventListener("hashchange", navigateModel);
 show("tasks");
-load().then(navigateModel).finally(() => {
-  poll(true);
-  setInterval(
-    () => poll().catch(() => ($("status").textContent = "本地服务未连接")),
-    4000,
-  );
-});
+load()
+  .then(navigateModel)
+  .finally(() => {
+    poll(true);
+    setInterval(
+      () => poll().catch(() => ($("status").textContent = "本地服务未连接")),
+      4000,
+    );
+  });

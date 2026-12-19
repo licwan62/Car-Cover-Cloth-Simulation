@@ -781,13 +781,15 @@ def convert_file(source, destination=None, front="right", scale=10.0, overwrite=
         raise ValueError("Output must be an .svg file")
     if destination.exists() and not overwrite:
         raise FileExistsError(f"Output already exists: {destination}")
+    if manual and source.suffix.lower()==".ai" and board is None:
+        board=0
     root = source_tree(source, board, editor is not None)
-    if root.get("data-artboard") and feedback is not None:
-        feedback["board"] = root.get("data-artboard")
     output = convert_tree(root, front, scale, compact=compact, feedback=feedback,
                           ai_model=ai_model, confirm_ai=confirm_ai, confirm_trial=confirm_trial,
                           editor=editor, manual=manual)
     if root.get("data-artboard"):
+        if feedback:
+            feedback["board"] = root.get("data-artboard")
         output.set("data-source-artboard",root.get("data-artboard"))
         print(f"使用本地兼容画板第 {root.get('data-artboard')} 页，图层 {root.get('data-layer')}")
     ET.register_namespace("", SVG)

@@ -11,7 +11,7 @@ def assets():
     for folder in ("AI", "blender"):
         for file in sorted((ROOT / folder).rglob("*")):
             relative = file.relative_to(ROOT)
-            if any(part.startswith(".") for part in relative.parts):
+            if ".qsyncclient" in relative.parts or file.name.startswith("."):
                 continue
             if file.name.lower() in {"desktop.ini", "thumbs.db"} or not file.is_file():
                 continue
