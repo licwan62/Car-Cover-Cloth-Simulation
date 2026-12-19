@@ -123,6 +123,12 @@ to all new covers together. This is a single-file
 standalone script: it can also be pasted into an unsaved Blender Text block and
 does not need access to the repository or neighboring Python files.
 
+For reconstructed sewing SVGs, Solid → Color → Texture shows panels tagged
+`data-fabric="firm"` in deep blue (EVA) and `data-fabric="soft"` in black
+(Oxford). Untagged panels keep the default color. The importer assigns slots
+once per panel during mesh creation. The preview images stay disconnected
+from the render shader and require no per-frame updates.
+
 `000_svg_to_cloth.py` is partly generated. Its sources of truth are
 `001_remesh.py`, `002_sew_from_svg.py`, `003_cloth_setup.py` and `004_reconstructed_cloth.py`; the operator
 code around `_EMBEDDED_SCRIPTS` is edited by hand. After changing any of the

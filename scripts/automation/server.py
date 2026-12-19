@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 import batch
 import catalog
 import sketchfab_import
-from folders import open_folder
+from folders import open_folder, open_model_folder
 
 WEB = batch.ROOT / "web/automation"
 HOST = "127.0.0.1:8765"
@@ -47,6 +47,8 @@ def start_scan(request=None):
 
 
 def action(route, data):
+    if route == "/model-folder":
+        return open_model_folder(data.get("model"), catalog.load_catalog()["models"])
     if route == "/folder":
         return open_folder(data.get("key"))
     with batch.LOCK:

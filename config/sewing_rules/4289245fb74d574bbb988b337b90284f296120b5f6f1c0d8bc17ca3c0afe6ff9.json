@@ -1,0 +1,348 @@
+{
+  "version": 1,
+  "signature": "4289245fb74d574bbb988b337b90284f296120b5f6f1c0d8bc17ca3c0afe6ff9",
+  "state": {
+    "panels": [
+      {
+        "source": 1,
+        "role": "LEFTEND",
+        "crescent": false,
+        "fabric": "soft"
+      },
+      {
+        "source": 2,
+        "role": "LEFTEND",
+        "crescent": true,
+        "fabric": "soft"
+      },
+      {
+        "source": 3,
+        "role": "CENTER",
+        "crescent": false,
+        "fabric": "firm"
+      },
+      {
+        "source": 4,
+        "role": "LOWER",
+        "crescent": false,
+        "fabric": "soft"
+      },
+      {
+        "source": 5,
+        "role": "UPPER",
+        "crescent": false,
+        "fabric": "soft"
+      },
+      {
+        "source": 6,
+        "role": "LOWER",
+        "crescent": false,
+        "fabric": "firm"
+      },
+      {
+        "source": 7,
+        "role": "UPPER",
+        "crescent": false,
+        "fabric": "firm"
+      },
+      {
+        "source": 8,
+        "role": "TOP",
+        "crescent": false,
+        "fabric": "firm"
+      },
+      {
+        "source": 9,
+        "role": "TOP",
+        "crescent": false,
+        "fabric": "firm"
+      },
+      {
+        "source": 10,
+        "role": "RIGHTEND",
+        "crescent": true,
+        "fabric": "soft"
+      },
+      {
+        "source": 11,
+        "role": "RIGHTEND",
+        "crescent": false,
+        "fabric": "soft"
+      }
+    ],
+    "seams": [
+      {
+        "a": [
+          {
+            "source": 5,
+            "start": 4,
+            "end": 5
+          }
+        ],
+        "b": [
+          {
+            "source": 7,
+            "start": 2,
+            "end": 1
+          }
+        ]
+      },
+      {
+        "a": [
+          {
+            "source": 3,
+            "start": 0.6330122603280642,
+            "end": 1
+          }
+        ],
+        "b": [
+          {
+            "source": 8,
+            "start": 5,
+            "end": 4
+          }
+        ]
+      },
+      {
+        "a": [
+          {
+            "source": 4,
+            "start": 2,
+            "end": 3
+          }
+        ],
+        "b": [
+          {
+            "source": 6,
+            "start": 7,
+            "end": 6
+          }
+        ]
+      },
+      {
+        "a": [
+          {
+            "source": 3,
+            "start": 2,
+            "end": 2.3669877396719357
+          }
+        ],
+        "b": [
+          {
+            "source": 9,
+            "start": 1,
+            "end": 0
+          }
+        ]
+      },
+      {
+        "a": [
+          {
+            "source": 2,
+            "start": 1,
+            "end": 2
+          }
+        ],
+        "b": [
+          {
+            "source": 3,
+            "start": 4,
+            "end": 3
+          }
+        ]
+      },
+      {
+        "a": [
+          {
+            "source": 3,
+            "start": 1,
+            "end": 2
+          }
+        ],
+        "b": [
+          {
+            "source": 10,
+            "start": 3,
+            "end": 2
+          }
+        ]
+      },
+      {
+        "a": [
+          {
+            "source": 1,
+            "start": 4,
+            "end": 5
+          }
+        ],
+        "b": [
+          {
+            "source": 2,
+            "start": 1,
+            "end": 0
+          },
+          {
+            "source": 2,
+            "start": 3,
+            "end": 2
+          }
+        ]
+      },
+      {
+        "a": [
+          {
+            "source": 8,
+            "start": 3,
+            "end": 4
+          },
+          {
+            "source": 10,
+            "start": 0,
+            "end": 2
+          },
+          {
+            "source": 9,
+            "start": 1,
+            "end": 2
+          }
+        ],
+        "b": [
+          {
+            "source": 11,
+            "start": 4,
+            "end": 3
+          }
+        ]
+      },
+      {
+        "a": [
+          {
+            "source": 1,
+            "start": 0,
+            "end": 4
+          },
+          {
+            "source": 3,
+            "start": 0,
+            "end": 0.6330122603280642
+          },
+          {
+            "source": 8,
+            "start": 0,
+            "end": 3
+          },
+          {
+            "source": 11,
+            "start": 0,
+            "end": 1
+          }
+        ],
+        "b": [
+          {
+            "source": 5,
+            "start": 7,
+            "end": 5
+          },
+          {
+            "source": 7,
+            "start": 1,
+            "end": 0
+          },
+          {
+            "source": 7,
+            "start": 7,
+            "end": 2
+          },
+          {
+            "source": 5,
+            "start": 4,
+            "end": 1
+          }
+        ]
+      },
+      {
+        "a": [
+          {
+            "source": 11,
+            "start": 2,
+            "end": 3
+          },
+          {
+            "source": 9,
+            "start": 2,
+            "end": 5
+          },
+          {
+            "source": 3,
+            "start": 2.3669877396719357,
+            "end": 3
+          },
+          {
+            "source": 1,
+            "start": 5,
+            "end": 8
+          }
+        ],
+        "b": [
+          {
+            "source": 4,
+            "start": 6,
+            "end": 3
+          },
+          {
+            "source": 6,
+            "start": 6,
+            "end": 0
+          },
+          {
+            "source": 4,
+            "start": 2,
+            "end": 0
+          },
+          {
+            "source": 4,
+            "start": 8,
+            "end": 7
+          }
+        ]
+      }
+    ],
+    "hems": [
+      {
+        "name": "LEFT",
+        "span": {
+          "source": 5,
+          "start": 0,
+          "end": 1
+        }
+      },
+      {
+        "name": "RIGHT",
+        "span": {
+          "source": 4,
+          "start": 7,
+          "end": 6
+        }
+      },
+      {
+        "name": "TOP_REAR",
+        "span": {
+          "source": 1,
+          "start": 9,
+          "end": 8
+        }
+      },
+      {
+        "name": "TOP_FRONT",
+        "span": {
+          "source": 11,
+          "start": 1,
+          "end": 2
+        }
+      }
+    ],
+    "cap_ratios": {
+      "11": 1.0267361748547041
+    }
+  }
+}

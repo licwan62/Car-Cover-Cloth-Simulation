@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import webbrowser
 import xml.etree.ElementTree as ET
 
 
@@ -836,6 +837,57 @@ def batch_files(directory, include_svg):
                     yield path
 
 
+def export_dialog(title, summary, folder, report, failed):
+    """Only an explicit confirmation with the checkbox selected opens the report."""
+    import tkinter as tk
+    from tkinter import messagebox, ttk
+
+    window = tk.Toplevel() if tk._default_root else tk.Tk()
+    window.withdraw()
+    window.title("缝纫 SVG 导出")
+    window.resizable(False, False)
+    body = ttk.Frame(window, padding=(24, 20))
+    body.pack(fill="both", expand=True)
+    color = "#ad3829" if failed else "#086c5e"
+    ttk.Label(body, text=title, foreground=color, font=("Microsoft YaHei", 14, "bold")).pack(anchor="w")
+    ttk.Label(body, text=summary, wraplength=430, justify="left").pack(anchor="w", pady=(8, 18))
+    selected = tk.BooleanVar(window, False)
+    confirmed = False
+
+    def confirm(*_):
+        nonlocal confirmed
+        confirmed = bool(report and selected.get())
+        window.destroy()
+
+    def open_folder():
+        try:
+            if os.name == "nt":
+                os.startfile(folder)
+            else:
+                subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(folder)])
+        except OSError as error:
+            messagebox.showerror("无法打开输出目录", str(error), parent=window)
+
+    actions = ttk.Frame(body)
+    actions.pack(fill="x")
+    if report:
+        ttk.Checkbutton(actions, text="打开报告", variable=selected).pack(side="left", padx=(0, 32))
+    ok = ttk.Button(actions, text="确定", command=confirm)
+    ok.pack(side="right")
+    if folder.is_dir():
+        ttk.Button(actions, text="打开输出目录", command=open_folder).pack(side="right", padx=8)
+    window.bind("<Return>", confirm)
+    window.bind("<Escape>", lambda _: window.destroy())
+    window.update_idletasks()
+    x = max(0, (window.winfo_screenwidth() - window.winfo_reqwidth()) // 2)
+    y = max(0, (window.winfo_screenheight() - window.winfo_reqheight()) // 2)
+    window.geometry(f"+{x}+{y}")
+    window.deiconify()
+    ok.focus_set()
+    window.wait_window()
+    return confirmed
+
+
 def main(*, include_svg=False, compact=False, choose_output=False):
     parser = argparse.ArgumentParser(description=__doc__)
     extensions = "AI/SVG" if include_svg else "AI"
@@ -929,11 +981,11 @@ def main(*, include_svg=False, compact=False, choose_output=False):
     if set(destinations).intersection(sources):
         input_error("导出位置与输入文件相同，请选择其他文件名。")
     if __package__:
-        from .sewing_feedback import batch_overview, dialog_summary, summarize
+        from .sewing_feedback import batch_overview, summarize
     elif __name__ == "__main__":
-        from sewing_feedback import batch_overview, dialog_summary, summarize
+        from sewing_feedback import batch_overview, summarize
     else:
-        from scripts.illustrator.sewing_feedback import batch_overview, dialog_summary, summarize
+        from scripts.illustrator.sewing_feedback import batch_overview, summarize
 
     results = []
     for target, source in destinations.items():
@@ -973,6 +1025,9 @@ def main(*, include_svg=False, compact=False, choose_output=False):
     print(f"Created {len(results)-failed}/{len(results)}; failed {failed}")
     if interactive:
         from tkinter import messagebox
+        # Open only the HTML produced by this run. Never open stale reports.
+        visual = (results[0].get("feedback", {}).get("report") if len(results) == 1
+                  else report if report.suffix == ".html" else None)
         if len(results) == 1:
             result = results[0]
             folder = next(iter(destinations)).parent
@@ -981,13 +1036,13 @@ def main(*, include_svg=False, compact=False, choose_output=False):
                 summary = f"{Path(result['source']).name}\n\n原因：{result['error']}"
             else:
                 title = "导出成功"
-                summary = Path(result["output"]).name + "\n"
-                if feedback:
-                    summary += dialog_summary(feedback)
-                    if feedback["warnings"]:
-                        title = "导出成功，请核对"
-                else:
-                    summary += f"{panels} 块裁片，{seams//2} 对缝线，{hems} 条下摆线"
+                summary = (f"{Path(result['output']).name}\n"
+                           f"{panels} 块裁片，{seams//2} 对缝线，{hems} 条下摆线")
+                if feedback and feedback["warnings"]:
+                    if visual:
+                        summary += f"\n有 {len(feedback['warnings'])} 条提醒，可在报告中查看。"
+                    else:
+                        summary += "\n缝合报告未保存。"
         else:
             folder = report.parent.resolve()
             title = "批量导出有失败项" if failed else "批量导出成功"
@@ -1001,17 +1056,12 @@ def main(*, include_svg=False, compact=False, choose_output=False):
                                for m in metrics)
                 summary += (f"\n自适应调整 {adjusted} 个，"
                             f"待核对 {sum(bool(m['warnings']) for m in metrics)} 个。")
-        if not folder.is_dir():
-            messagebox.showerror(title, summary)
-        elif messagebox.askyesno(title, summary + "\n\n是否打开输出目录？",
-                                 icon="error" if failed else "info", default="no"):
+        if export_dialog(title, summary, folder, visual, failed) and visual:
             try:
-                if os.name == "nt":
-                    os.startfile(folder)
-                else:
-                    subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(folder)])
-            except OSError as error:
-                messagebox.showerror("无法打开输出目录", f"{folder}\n\n原因：{error}")
+                if not webbrowser.open(Path(visual).resolve().as_uri(), new=2):
+                    raise OSError("请在输出目录中手动打开报告")
+            except (OSError, webbrowser.Error) as error:
+                messagebox.showerror("无法打开报告", f"{visual}\n\n{error}")
     if failed:
         parser.exit(1)
 

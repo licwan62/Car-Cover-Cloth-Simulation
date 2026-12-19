@@ -20,12 +20,24 @@ text{font-weight:600;pointer-events:none;text-anchor:middle;dominant-baseline:ce
 .hit{stroke:transparent;stroke-width:13;fill:none;cursor:pointer;pointer-events:stroke}
 .dim{opacity:.13}.chosen .edge{stroke-width:5}.guide{pointer-events:none}
 footer{justify-content:center;border-top:1px solid #dae3e9;font-size:14px}footer span:before{content:"";display:inline-block;width:23px;border-top:4px solid;margin:0 7px 4px 0}
+body:has(.chosen) footer{display:none}
 #note{min-height:39px;text-align:center;padding:7px 12px;background:#e9f2f6;font-weight:600}
+#issues:not([hidden]){display:flex;align-items:center;justify-content:center;gap:10px 20px;flex-wrap:wrap;background:#fff5e6;padding:10px 3vw;color:#8e3b0b}
+#issues button{font-size:14px}#why{font-size:17px}#lengths{white-space:nowrap}
+.blue{color:#1166bb}.orange{color:#c65307}
+.chosen .edge:first-child{stroke:#1166bb;stroke-width:7}
+.chosen .edge:nth-child(2){stroke:#db600b;stroke-width:4}
+#file{color:#1265a3;text-decoration:none}#file:hover{text-decoration:underline}
+body{display:flex;flex-direction:column;min-height:100dvh}
+main{flex:1;position:relative;min-height:360px}#map{position:absolute;inset:0;height:100%}
 @media(max-width:650px){header{padding:9px 13px;gap:8px}h1{font-size:17px}svg{height:55vh;min-height:280px}footer{gap:4px 15px}button,select{font-size:14px}main{overflow:auto}}
 </style>
 <header><h1>__TITLE__ <small>缝合图</small></h1>
 <nav><select id="pick" aria-label="查看配对缝线"><option value="">全部缝线</option></select>
-<button id="change" aria-pressed="false">对比原轮廓</button><button id="reset">复位</button></nav></header>
+<button id="change" aria-pressed="false">对比原轮廓</button><button id="reset">全图</button><a id="file">下载 SVG</a></nav></header>
+<section id="issues" hidden><button id="locate"></button><strong id="why"></strong>
+<span id="lengths"><b class="blue"></b>　<b class="orange"></b></span>
+<button id="peak">查看差值最大的一段</button><button id="next">下一处</button></section>
 <div id="alert" hidden></div>
 <main><svg id="map" xmlns="http://www.w3.org/2000/svg" aria-label="裁片缝合示意图"></svg></main>
 <div id="note" aria-live="polite"></div>
@@ -33,6 +45,7 @@ footer{justify-content:center;border-top:1px solid #dae3e9;font-size:14px}footer
 <script>
 const data=__DRAWING__;
 const $=s=>document.querySelector(s), map=$('#map'),pick=$('#pick'),note=$('#note'),change=$('#change');
+$('#file').href='./'+encodeURIComponent(data.file);$('#file').download=data.file;
 function node(tag,attrs={},parent=map){
  const e=document.createElementNS(map.namespaceURI,tag);
  for(const [key,val] of Object.entries(attrs))e.setAttribute(key,val);
@@ -62,14 +75,14 @@ function mark(x,y,w,h){
  node('rect',{x,y,width:w,height:h,stroke:'#bb560d','stroke-width':3*u,'stroke-dasharray':[8*u,6*u].join(' '),fill:'none'},original)
 }
 const middle=b=>b.x+b.width/2,level=b=>b.y+b.height/2;
-const offset=data.inset, cap=data.cap;
+const offset=data.inset, rightShift=data.rightShift||0, cap=data.cap;
 for(const [key,b] of Object.entries(boxes)){
  const x=middle(b),y=level(b);
  if(key==='CENTER'){
   label(x,y-(offset?18*u:0),'顶片',1.25);
   if(offset){
-   label(x,y+21*u,(offset<0?'向左扩展 ':'向右缩短 ')+Math.abs(offset).toFixed(2)+' mm',1).style.fill='#ac510c';
-   mark(b.x-offset,b.y,b.width+offset,b.height)
+   label(x,y+21*u,(rightShift?'合计扩展 ':offset<0?'向左扩展 ':'向右缩短 ')+Math.abs(offset).toFixed(2)+' mm',1).style.fill='#ac510c';
+   mark(b.x-offset-rightShift,b.y,b.width+offset,b.height)
   }
  }else if(key==='LOWERWHITE'||key==='UPPERWHITE'){
   label(x,b.y+b.height*(key==='LOWERWHITE'?.72:.28),key==='LOWERWHITE'?'下侧片':'上侧片')
@@ -84,9 +97,10 @@ for(const [key,b] of Object.entries(boxes)){
   }
  }
 }
-for(const k of data.moved){
+for(const k of [...data.moved,...(rightShift?['strip-upper','strip-lower']:[])]){
  const key=k.replaceAll('-','').toUpperCase();
- if(data.panels[key])node('path',{d:data.panels[key],transform:'translate('+(-offset)+' 0)',stroke:'#bb560d','stroke-width':2,'stroke-dasharray':'6 4',fill:'none'},original)
+ const dx=(data.moved.includes(k)?offset:0)+rightShift;
+ if(data.panels[key])node('path',{d:data.panels[key],transform:'translate('+(-dx)+' 0)',stroke:'#bb560d','stroke-width':2,'stroke-dasharray':'6 4',fill:'none'},original)
 }
 original.style.display='none';change.hidden=!offset&&!cap;
 const legend={side:'侧片拼缝',join:'片间拼缝',crescent:'月牙连接',review:'需核对'};
@@ -94,7 +108,7 @@ for(const [key,title] of Object.entries(legend))if(data.pairs.some(p=>p.kind===k
  const s=document.createElement('span');s.className=key;s.textContent=title;$('footer').append(s)
 }
 const warning=$('#alert');
-if(data.warnings.length){
+if(data.warnings.length&&(!data.issues.length||data.trial.length||data.warnings.length>data.issues.length)){
  warning.hidden=false;warning.textContent=data.trial.length?'试缝版 · 裁剪前请核对尺寸'+(data.trial.some(s=>s.includes('合并'))?'，已合并重合端片':''):data.warnings[0];
  if(data.warnings.length>1)warning.textContent+=' · 另有 '+(data.warnings.length-1)+' 项待核对';
  warning.title=data.warnings.join('\n')
@@ -106,7 +120,7 @@ function focusPair(id){
  labels.style.opacity=i<0?1:.23;
  if(i<0){note.textContent=change.getAttribute('aria-pressed')==='true'?'橙色虚线表示调整前的轮廓':hint;return}
  const p=data.pairs[i],paths=[...groups[i].querySelectorAll('.edge')];
- note.textContent=p.id+'　'+p.owners.map(k=>names[k]||k).join(' ↔ ')+'　缝长差 '+p.gap.toFixed(2)+' mm';
+ note.textContent=p.id+'　蓝线 '+(names[p.owners[0]]||p.owners[0])+' ↔ 橙线 '+(names[p.owners[1]]||p.owners[1])+'　这一段相差 '+p.gap.toFixed(2)+' mm';
  const [a,b]=paths.map(e=>e.getPointAtLength(e.getTotalLength()/2));
  node('line',{x1:a.x,y1:a.y,x2:b.x,y2:b.y,stroke:'#243849','stroke-width':1.6,'stroke-dasharray':'6 5'},link);
  for(const q of [a,b])node('circle',{cx:q.x,cy:q.y,r:7*u,fill:'#203d55',stroke:'white','stroke-width':2*u},link)
@@ -121,5 +135,32 @@ change.onclick=()=>compare(change.getAttribute('aria-pressed')!=='true');
 $('#reset').onclick=()=>compare(false);
 map.onclick=()=>focusPair('');
 document.onkeydown=e=>{if(e.key==='Escape')compare(false)};
-focusPair('')
+function showIssue(index){
+ const c=data.issues[index],indices=[];
+ data.pairs.forEach((p,i)=>{const n=Number(p.id.slice(1));if(n>=c.start&&n<=c.end)indices.push(i)});
+ const largest=indices.reduce((i,j)=>data.pairs[i].gap>=data.pairs[j].gap?i:j);
+ const mm=n=>n.toFixed(2)+' mm';
+ $('#issues').hidden=false;
+ $('#locate').textContent=data.issues.length===1?'查看整条缝':'定位整组 '+(index+1)+' / '+data.issues.length;
+ $('#locate').onclick=()=>showIssue(index);
+ $('#next').hidden=data.issues.length<2;
+ $('#next').onclick=()=>showIssue((index+1)%data.issues.length);
+ $('#peak').hidden=indices.length===1;
+ $('#peak').onclick=()=>focusPair(data.pairs[largest].id);
+ $('#why').textContent=c.side+'缝 · '+(c.gap<.005?'两边等长':(c.a>c.b?'蓝线比橙线长 ':'橙线比蓝线长 ')+mm(c.gap))+
+   (c.over?'，超过允许值 '+mm(c.limit):'')+(c.direction?'，请核对两端方向':'');
+ $('#lengths .blue').textContent='蓝线 '+mm(c.a);
+ $('#lengths .orange').textContent='橙线 '+mm(c.b);
+ focusPair('');
+ if(!pick.querySelector('[value="group"]'))pick.add(new Option('当前问题缝线','group'),1);
+ pick.value='group';
+ pick.onchange=()=>pick.value==='group'?showIssue(index):focusPair(pick.value);
+ groups.forEach((g,j)=>{g.classList.toggle('dim',!indices.includes(j));g.classList.toggle('chosen',indices.includes(j))});
+ for(const i of indices){
+  const [a,b]=[...groups[i].querySelectorAll('.edge')].map(e=>e.getPointAtLength(e.getTotalLength()/2));
+  node('line',{x1:a.x,y1:a.y,x2:b.x,y2:b.y,stroke:'#536574','stroke-width':1.4,'stroke-dasharray':'5 5'},link);
+ }
+ note.textContent='蓝线和橙线要缝在一起，虚线连接对应位置。点击彩色线段查看这一段的长度差。';
+}
+if(data.issues.length)showIssue(0);else focusPair('')
 </script></html>

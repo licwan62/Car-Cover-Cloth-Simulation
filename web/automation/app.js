@@ -196,6 +196,29 @@ function needsSpec(m) {
     (!m.vehicle_id || m.warnings?.length || m.vehicle?.cab)
   );
 }
+function modelFolder(m) {
+  return m.asset_id
+    ? '<button type="button" class="modelFolder" data-model-folder="' +
+        esc(m.asset_id) +
+        '" title="打开 ' +
+        esc(m.name) +
+        ' 的 Blender 文件夹">打开所在目录</button>'
+    : "";
+}
+document.addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-model-folder]");
+  if (!button || button.disabled) return;
+  button.disabled = true;
+  try {
+    await api("model-folder", { model: button.dataset.modelFolder });
+    toast("已打开单车文件夹");
+  } catch (err) {
+    toast("打开失败 · " + err.message);
+  } finally {
+    button.disabled = false;
+    button.focus({ preventScroll: true });
+  }
+});
 function cars() {
   filtered = data.models.filter(
     (m) =>
@@ -219,7 +242,9 @@ function cars() {
         "<br><small>" +
         esc(m.category) +
         (m.warnings?.length ? " · 需检查" : "") +
-        "</small></td><td>" +
+        "</small>" +
+        modelFolder(m) +
+        "</td><td>" +
         [m.length_mm, m.width_mm, m.height_mm].join(" × ") +
         "</td><td>" +
         label(m.vehicle_status) +
@@ -467,7 +492,9 @@ function vehicle(m, r) {
           esc(m.id) +
           '</code>　<a download href="/vehicle/' +
           esc(m.id) +
-          '/model.blend">下载单车 .blend</a></p><p>原名　' +
+          '/model.blend">下载单车 .blend</a>' +
+          modelFolder(m) +
+          "</p><p>原名　" +
           esc(m.original_name) +
           "</p>"
         : "") +

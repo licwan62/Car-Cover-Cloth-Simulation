@@ -824,10 +824,12 @@ def _mark_overlay_material(obj, base, kinds, shapes, kind):
         links.new(current, mix.inputs[6])
         current = mix.outputs[2]
     links.new(current, base_input)
-    # Solid view draws unmarked faces with diffuse_color, so the Solid image
-    # uses it as background to blend with neighbouring faces.
-    solid_base = tuple(base.diffuse_color) if base is not None else MARK_DEFAULT_BASE_COLOR
-    material.diffuse_color = solid_base
+    # Match the panel's texture behind marks without tinting the render shader.
+    material.diffuse_color = tuple(base.diffuse_color) if base is not None else MARK_DEFAULT_BASE_COLOR
+    fabric = nodes.get("CC Fabric Preview")
+    solid_base = material.diffuse_color
+    if fabric and fabric.type == "TEX_IMAGE" and fabric.image:
+        solid_base = fabric.image.pixels[:4]
 
     # Solid-view preview only: left unlinked so EEVEE/Cycles ignore it.
     preview = nodes.new("ShaderNodeTexImage")
@@ -951,6 +953,29 @@ def get_or_create_color_material(name, color, roughness):
         if "Emission Color" in shader.inputs:
             shader.inputs["Emission Color"].default_value = color
             shader.inputs["Emission Strength"].default_value = 0.12
+    return material
+
+
+def fabric_preview_material(fabric):
+    """Only Workbench Texture reads the active, unconnected image."""
+    if fabric is None:
+        return get_or_create_color_material(BASE_MATERIAL_NAME, FABRIC_COLOR, FABRIC_ROUGHNESS)
+    # Blender converts generated_color from sRGB to linear image pixels.
+    name, color = {
+        "firm": ("CC EVA", (0.11, 0.23, 0.44, 1.0)),
+        "soft": ("CC Oxford", (0.06, 0.06, 0.06, 1.0)),
+    }[fabric]
+    material = get_or_create_color_material(name, FABRIC_COLOR, FABRIC_ROUGHNESS)
+    nodes = material.node_tree.nodes
+    preview = nodes.get("CC Fabric Preview")
+    if preview is None:
+        preview = nodes.new("ShaderNodeTexImage")
+        preview.name = "CC Fabric Preview"
+        preview.location = (-600, 400)
+    if preview.image is None:
+        preview.image = bpy.data.images.new(name + " Preview", 1, 1, float_buffer=True)
+    preview.image.generated_color = color
+    nodes.active = preview
     return material
 
 

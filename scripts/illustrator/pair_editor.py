@@ -7,17 +7,19 @@ from tkinter import ttk, messagebox, simpledialog
 
 if __package__:
     from .pattern_graph import span, opposite, ROLES, HEMS
-    from .reconstructed_seams import flatten
+    from .reconstructed_seams import flatten, MIN_LENGTH_RATIO, CRESCENT_TOLERANCE_MM
+    from .seam_review import available, cap_fix, review_plan, review_reason
 else:
     from pattern_graph import span, opposite, ROLES, HEMS
-    from reconstructed_seams import flatten
+    from reconstructed_seams import flatten, MIN_LENGTH_RATIO, CRESCENT_TOLERANCE_MM
+    from seam_review import available, cap_fix, review_plan, review_reason
 
 ROLE_NAMES = dict(
     zip(ROLES, ("主顶片", "顶片插片", "上侧片", "下侧片", "左端片", "右端片", "忽略"))
 )
 HEM_NAMES = dict(zip(HEMS, ("车头", "车尾", "左侧", "右侧", "其他")))
 COLORS = ("#1479cc", "#d56019")
-MODES = ("选 A 边", "选 B 边", "切分", "下摆", "拆除")
+MODES = ("选蓝边", "选橙边", "切分", "下摆", "拆除")
 
 
 def append_chain(chain, s, size):
@@ -55,33 +57,17 @@ class Editor:
     def __init__(self, root, graph, name, reason):
         self.root, self.g = root, graph
         self.result = None
-        root.title("缝线配对 · " + name)
         root.geometry(
             f"{min(1380, root.winfo_screenwidth() - 40)}x{min(890, root.winfo_screenheight() - 100)}"
         )
         root.minsize(820, 540)
         self.undo_stack = []
-        graph.propose()
-        self.state = deepcopy(graph.initial)
-        for propose in (graph.spine_plan, graph.automatic, graph.separated_row):
-            try:
-                suggestion = propose()
-                if suggestion:
-                    graph.compile(suggestion)
-                    self.state = suggestion
-                    self.state["panels"].sort(key=lambda panel: panel["source"])
-                    break
-            except (ValueError, IndexError, ZeroDivisionError):
-                continue
-        if graph.path.is_file():
-            try:
-                self.state = graph.load()
-            except ValueError as e:
-                reason = str(e)
+        self.original = graph
+        self.load_review()
+        self.manual = False
         self.cuts = {}
         self.chains = [[], []]
         self.mode = tk.IntVar(root, 0)
-        self.mode.trace_add("write", lambda *_: self.draw())
         self.role = tk.StringVar(root)
         self.hemlabel = tk.StringVar(root, "自动位置")
         self.firm = tk.BooleanVar(root)
@@ -93,49 +79,116 @@ class Editor:
         self.dx = self.dy = 0
         self.hit = {}
         self.filter = tk.BooleanVar(root)
-        bar = ttk.Frame(root, padding=8)
+        root.title("缝合确认 · " + name)
+        root.configure(bg="white")
+        bar = tk.Frame(root, bg="white", padx=14, pady=9)
         bar.pack(fill="x")
+        tk.Label(
+            bar,
+            text="缝合确认",
+            font=("Microsoft YaHei", 13, "bold"),
+            bg="white",
+            fg="#16324b",
+        ).pack(side="left")
+        for label, cmd in (
+            ("裁片设置", self.settings),
+            ("逐组复核", self.review_all),
+            ("全图", self.fit),
+            ("撤销", self.undo),
+        ):
+            ttk.Button(bar, text=label, command=cmd, width=9).pack(side="right", padx=3)
+        self.info = tk.Label(bar, bg="white", fg="#536a7c", anchor="w")
+        self.info.pack(side="left", padx=14, fill="x", expand=True)
+        self.tools = ttk.Frame(root, padding=6)
         for i, label in enumerate(MODES):
             ttk.Radiobutton(
-                bar, text=label, variable=self.mode, value=i, style="Toolbutton"
+                self.tools,
+                text=label,
+                variable=self.mode,
+                value=i,
+                style="Toolbutton",
+                command=self.draw,
             ).pack(side="left", padx=2)
         ttk.Combobox(
-            bar,
+            self.tools,
             textvariable=self.hemlabel,
             values=["自动位置", *HEM_NAMES.values()],
             state="readonly",
-            width=9,
-        ).pack(side="left", padx=4)
-        for label, cmd in (
-            ("撤销", self.undo),
-            ("清空选择", self.clear),
-            ("全图", self.fit),
-        ):
-            ttk.Button(bar, text=label, command=cmd, width=8).pack(side="left", padx=2)
-        self.info = ttk.Label(root, padding=(12, 5), foreground="#854212")
-        self.info.pack(fill="x")
-        self.info.config(
-            text=reason.splitlines()[0][:105]
-            if reason
-            else "复核后保存。原图保持不变。"
+            width=8,
+        ).pack(side="left")
+        ttk.Button(self.tools, text="清空选择", command=self.clear).pack(
+            side="left", padx=4
         )
-        right = ttk.Frame(root, padding=10, width=240)
+        ttk.Button(self.tools, text="其余设为下摆", command=self.finish_hems).pack(
+            side="left"
+        )
+        self.body = tk.Frame(root, bg="white")
+        self.body.pack(fill="both", expand=True)
+        right = tk.Frame(self.body, bg="white", padx=16, pady=10)
         right.pack(side="right", fill="y")
-        self.canvas = c = tk.Canvas(root, background="#f2f6fa", highlightthickness=0)
-        c.pack(fill="both", expand=True)
-        self.status = ttk.Label(right, font=("Microsoft YaHei", 11, "bold"))
-        self.status.pack(anchor="w", pady=4)
-        self.sums = ttk.Label(right, justify="left", width=29)
-        self.sums.pack(anchor="w")
-        ttk.Button(right, text="配对 A ↔ B   Enter", command=self.join).pack(
-            fill="x", pady=4
+        self.canvas = c = tk.Canvas(
+            self.body, background="#eff4f8", highlightthickness=0
         )
-        ttk.Label(
+        c.pack(fill="both", expand=True)
+
+        def label(size=10, color="#24425b", bold=False):
+            w = tk.Label(
+                right,
+                font=("Microsoft YaHei", size, "bold" if bold else "normal"),
+                bg="white",
+                fg=color,
+                anchor="w",
+                justify="left",
+            )
+            w.pack(fill="x", pady=3)
+            return w
+
+        self.status = label(11, bold=True)
+        self.progress = ttk.Progressbar(right, length=255)
+        self.progress.pack(fill="x", pady=(3, 12))
+        self.title = label(13, bold=True)
+        self.details = [label(10, color, True) for color in COLORS]
+        for i, widget in enumerate(self.details):
+            widget.bind("<Button-1>", lambda e, side=i: self.replace_side(side))
+        self.sums = label()
+        self.note = label(9, "#526879")
+        self.primary = tk.Button(
             right,
-            text="左键选 A，右键选 B，可连选多段。\n沿虚线检查两端方向。滚轮缩放，\n中键拖动。按住 Shift 点击拆除。",
-            foreground="#516477",
-        ).pack(anchor="w")
-        ttk.Separator(right).pack(fill="x", pady=8)
+            command=lambda: self.accept() if self.ready else self.join(),
+            bg="#1265ae",
+            fg="white",
+            activebackground="#104f88",
+            activeforeground="white",
+            relief="flat",
+            font=("Microsoft YaHei", 10, "bold"),
+            pady=7,
+            cursor="hand2",
+        )
+        self.primary.pack(fill="x", pady=(12, 5))
+        actions = tk.Frame(right, bg="white")
+        actions.pack(fill="x")
+        self.modify = ttk.Button(
+            actions,
+            command=lambda: (
+                self.reset()
+                if self.manual and not self.pending
+                else self.modify_current()
+            ),
+        )
+        self.modify.pack(side="left", fill="x", expand=True)
+        self.skip = ttk.Button(actions, text="稍后确认", command=self.defer)
+        self.skip.pack(side="right", fill="x", expand=True, padx=(5, 0))
+        self.legend = label(9, "#637689")
+        self.legend.config(
+            text="绿色  已缝合      灰色  下摆\n滚轮缩放  ·  按住中键平移"
+        )
+        self.options = tk.Toplevel(root)
+        self.options.withdraw()
+        self.options.title("裁片设置")
+        self.options.protocol("WM_DELETE_WINDOW", self.options.withdraw)
+        right = ttk.Frame(self.options, padding=14)
+        right.pack(fill="both", expand=True)
+        ttk.Label(right, text="当前裁片与用途").pack(anchor="w", pady=4)
         self.which = ttk.Combobox(right, state="readonly", width=22)
         self.which.pack(fill="x")
         self.which.bind(
@@ -160,19 +213,10 @@ class Editor:
                 variable=var,
                 command=self.draw if var == self.filter else self.change_panel,
             ).pack(anchor="w")
-        ttk.Separator(right).pack(fill="x", pady=7)
-        ttk.Label(
-            right,
-            text="红色 未处理    绿色 已配对\n紫色 候选边    灰色 下摆",
-            foreground="#445f72",
-        ).pack(anchor="w")
-        ttk.Button(right, text="剩余边全部设为下摆", command=self.finish_hems).pack(
-            fill="x", pady=5
+        ttk.Button(right, text="重新自动匹配", command=self.reset).pack(
+            fill="x", pady=8
         )
-        ttk.Button(right, text="清除全部配对和下摆", command=self.reset).pack(fill="x")
-        ttk.Button(right, text="保存规则并导出", command=self.accept).pack(
-            side="bottom", fill="x", pady=8
-        )
+        ttk.Button(right, text="完成", command=self.options.withdraw).pack(fill="x")
         c.bind("<Configure>", self.draw)
         c.bind("<Button-1>", self.click)
         c.bind("<Button-3>", self.click)
@@ -182,6 +226,7 @@ class Editor:
         root.bind("<Control-z>", self.undo)
         root.bind("<Return>", self.join)
         root.bind("<Escape>", self.clear)
+        self.advance()
         self.choose(self.focus)
 
     def panel(self, k):
@@ -195,25 +240,165 @@ class Editor:
         self.moon.set(p["crescent"])
         self.draw()
 
+    def settings(self):
+        self.options.transient(self.root)
+        self.options.deiconify()
+        self.options.lift()
+
+    def load_review(self, use_saved=True):
+        self.state, self.source = review_plan(self.original, use_saved=use_saved)
+        self.g = self.original.preview(self.state)
+        self.partial = bool(list(self.g.remaining(self.state)))
+        self.quick = True
+        self.pending = []
+        passed = []
+        for pair in self.state["seams"]:
+            reason = review_reason(self.g, self.state, pair, self.partial)
+            (self.pending if reason else passed).append(pair)
+        self.state["seams"] = passed
+
+    def review_all(self):
+        self.remember()
+        self.quick = False
+        items = self.state["seams"] + self.pending + self.state["hems"]
+        self.pending = [p for p in items if "a" in p] + [
+            p for p in items if "span" in p
+        ]
+        self.state.update(seams=[], hems=[])
+        self.advance()
+
+    def advance(self):
+        free = list(self.free())
+        self.pending = [p for p in self.pending if available(p, free)]
+        self.manual = not self.pending and bool(free)
+        self.mode.set(0)
+        self.filter.set(False)
+        self.chains = [[], []]
+        if self.pending:
+            item = self.pending[0]
+            if "a" in item:
+                self.chains = deepcopy([item["a"], item["b"]])
+        self.draw()
+
+    def defer(self):
+        if len(self.pending) > 1 and not self.manual:
+            self.remember()
+            self.pending.append(self.pending.pop(0))
+            self.advance()
+
+    def modify_current(self):
+        if self.manual:
+            self.advance()
+            return
+        self.remember()
+        self.manual = True
+        if self.chains[0] and self.chains[0][0]["start"] > self.chains[0][0]["end"]:
+            self.chains = [opposite(chain) for chain in self.chains]
+        self.mode.set(3 if self.pending and "span" in self.pending[0] else 0)
+        self.draw()
+
+    def replace_side(self, side):
+        if not self.manual or not self.chains[side]:
+            return
+        self.remember()
+        self.chains[side] = []
+        self.mode.set(side)
+        self.draw()
+
+    def confirm(self, item=None):
+        if item is None:
+            item = self.pending[0]
+        if "a" in item:
+            a, b = map(self.g.total, self.chains)
+            if self.over_limit(a, b):
+                fix = cap_fix(self.g, self.state, item)
+                if not fix:
+                    self.info.config(text="长度差超限，请修改配对。")
+                    return
+                k, h, target = fix
+                if not messagebox.askyesno(
+                    "调整导出副本",
+                    f"{k} 号端片高度从 {h:.2f} 调至 {target:.2f} mm，中心不动。\n调整会保存在本地规则中，原图保持不变。\n\n确认调整并缝合？",
+                    parent=self.root,
+                    default="no",
+                ):
+                    return
+                self.remember()
+                self.state.setdefault("cap_ratios", {})[str(k)] = target / (
+                    self.original.box[k][3] - self.original.box[k][1]
+                )
+                self.g = self.original.preview(self.state)
+            else:
+                self.remember()
+            self.state["seams"].append(item)
+        else:
+            self.remember()
+            self.state["hems"].append(item)
+        if self.pending and not self.manual:
+            self.pending.pop(0)
+        self.advance()
+
+    def over_limit(self, a, b):
+        moon = any(
+            self.panel(s["source"])["crescent"] for chain in self.chains for s in chain
+        )
+        return (
+            abs(a - b)
+            > (CRESCENT_TOLERANCE_MM if moon else max(a, b) * (1 - MIN_LENGTH_RATIO))
+            + 1e-9
+        )
+
     def remember(self):
-        self.undo_stack.append(deepcopy((self.state, self.cuts, self.chains)))
+        self.undo_stack.append(
+            deepcopy(
+                (
+                    self.state,
+                    self.cuts,
+                    self.chains,
+                    self.pending,
+                    self.manual,
+                    self.source,
+                    self.quick,
+                    self.partial,
+                    self.mode.get(),
+                )
+            )
+        )
         self.undo_stack = self.undo_stack[-100:]
 
     def undo(self, *_):
         if self.undo_stack:
-            self.state, self.cuts, self.chains = self.undo_stack.pop()
+            (
+                self.state,
+                self.cuts,
+                self.chains,
+                self.pending,
+                self.manual,
+                self.source,
+                self.quick,
+                self.partial,
+                mode,
+            ) = self.undo_stack.pop()
+            self.g = self.original.preview(self.state)
+            self.mode.set(mode)
             self.choose(self.focus)
 
     def clear(self, *_):
-        self.chains = [[], []]
-        self.mode.set(0)
-        self.draw()
+        if self.manual:
+            self.chains = [[], []]
+            self.mode.set(0)
+            self.draw()
 
     def reset(self):
+        if not messagebox.askyesno(
+            "重新匹配", "清除本次修改，重新生成建议？", parent=self.root
+        ):
+            return
         self.remember()
-        self.state.update(seams=[], hems=[])
+        self.load_review(use_saved=False)
         self.cuts = {}
-        self.clear()
+        self.advance()
+        self.choose(self.focus)
 
     def change_panel(self, *_):
         self.remember()
@@ -224,6 +409,8 @@ class Editor:
                 if other["role"] == "CENTER":
                     other["role"] = "TOP"
         if role == "IGNORE":
+            self.state.get("cap_ratios", {}).pop(str(self.focus), None)
+            self.g = self.original.preview(self.state)
             self.state["seams"] = [
                 pair
                 for pair in self.state["seams"]
@@ -237,14 +424,26 @@ class Editor:
             fabric="firm" if self.firm.get() else "soft",
             crescent=self.moon.get(),
         )
-        self.clear()
+        if not self.manual or role == "IGNORE":
+            self.advance()
+        else:
+            self.draw()
 
     def free(self):
+        # Expose partial contacts when editing an automatically split seam.
+        borders = {}
+        if self.manual:
+            for item in self.pending:
+                for edge in item.get("a", []) + item.get("b", []):
+                    borders.setdefault(edge["source"], set()).update(
+                        (edge["start"], edge["end"])
+                    )
         for s in self.g.remaining(self.state):
             k = s["source"]
+            points = set(self.cuts.get(k, [])) | borders.get(k, set())
             cuts = [
                 s["start"],
-                *sorted(x for x in self.cuts.get(k, []) if s["start"] < x < s["end"]),
+                *sorted(x for x in points if s["start"] < x < s["end"]),
                 s["end"],
             ]
             for a, b in zip(cuts, cuts[1:]):
@@ -270,20 +469,21 @@ class Editor:
             self.remember()
             for s in free:
                 self.hem(s)
-            self.draw()
+            self.advance()
 
     def join(self, *_):
+        if not self.manual:
+            if self.pending:
+                self.confirm()
+            return
         a, b = self.chains
         if not a or not b:
-            self.info.config(text="请先选定 A 和 B 两侧，支持一对多")
+            self.info.config(text="请先选定蓝边和橙边，支持一对多")
             return
         if {s["source"] for s in a} & {s["source"] for s in b}:
             self.info.config(text="不能把裁片缝向自身")
             return
-        self.remember()
-        self.state["seams"].append(dict(a=a, b=b))
-        self.clear()
-        self.info.config(text="已配对。点绿色缝线查看，Shift 点击可拆除。")
+        self.confirm(dict(a=a, b=b))
 
     def accept(self):
         if any(self.chains) or list(self.free()):
@@ -292,7 +492,7 @@ class Editor:
             )
             return
         try:
-            self.g.save(self.state)
+            self.original.save(self.state)
         except (ValueError, OSError) as e:
             messagebox.showerror("尚未保存", str(e)[:600], parent=self.root)
             return
@@ -309,16 +509,31 @@ class Editor:
         ]
         if not hits:
             return
+        mode = 4 if e.state & 1 else 1 if e.num == 3 else self.mode.get()
+        if self.manual and mode in (0, 1):
+            # When the two sides coincide, prefer the other panel over
+            # toggling off the first selection.
+            excluded = {s["source"] for s in self.chains[1 - mode]}
+            hits.sort(key=lambda hit: hit[1] == "panel" or hit[0]["source"] in excluded)
         s, kind, index = hits[0]
         k = s["source"]
-        mode = 4 if e.state & 1 else 1 if e.num == 3 else self.mode.get()
         if kind == "panel":
             self.choose(k)
+            return
+        if not self.manual and mode != 4:
+            if kind == "free":
+                self.info.config(text="点击「修改配对」后，可自行选择缝边。")
+            elif kind == "seams":
+                pair = self.state[kind][index]
+                self.info.config(
+                    text=f"已确认第 {index + 1} 组 · {self.g.total(pair['a']):.2f} / {self.g.total(pair['b']):.2f} mm"
+                )
             return
         if kind != "free":
             if mode == 4:
                 self.remember()
                 self.state[kind].pop(index)
+                self.manual = True
                 self.clear()
             elif kind == "seams":
                 pair = self.state[kind][index]
@@ -356,7 +571,7 @@ class Editor:
             self.clear()
         elif mode == 3:
             self.hem(s)
-            self.clear()
+            self.advance()
         else:
             try:
                 for chain in self.chains:
@@ -434,13 +649,22 @@ class Editor:
         self.ox = w / 2 + self.dx - (max(u) + min(x)) * self.factor / 2
         self.oy = h / 2 + self.dy - (max(v) + min(y)) * self.factor / 2
         labels = []
+        highlights = {
+            s["source"]: color
+            for chain, color in zip(self.chains, ("#dceefe", "#ffead8"))
+            for s in chain
+        }
+        if not self.manual and self.pending and "span" in self.pending[0]:
+            highlights[self.pending[0]["span"]["source"]] = "#dceefe"
         for k, seg in self.g.mm.items():
             p = self.panel(k)
             labels.append(f"{k} · {ROLE_NAMES[p['role']]}")
             a, b, r, t = self.g.box[k]
             item = c.create_polygon(
                 *[self.xy(pt) for pt in flatten(seg)],
-                fill="#e4f0f9" if k == self.focus else "#ffffff",
+                fill=highlights.get(
+                    k, "#e4f0f9" if self.manual and k == self.focus else "#ffffff"
+                ),
                 outline="#b5c0cb",
                 stipple="gray25" if p["role"] == "IGNORE" else "",
             )
@@ -464,29 +688,136 @@ class Editor:
         occupied = {s["source"] for s in self.chains[0]}
         for s in free:
             likely = (
-                match > 0.1
+                self.manual
+                and match > 0.1
                 and s["source"] not in occupied
                 and abs(self.g.total([s]) - match) <= min(10, match * 0.05)
             )
             pts = self.stroke(
                 s,
-                "#8d39ac" if likely else "#c64142",
+                "#8d39ac" if likely else "#bf5050" if self.manual else "#9eb2c5",
                 "free",
                 0,
-                4 if likely else 3,
+                4 if likely else 3 if self.manual else 2,
                 self.mode.get() == 2,
             )
+            if not self.manual:
+                continue
             for x, y in (pts[0], pts[-1]):
                 c.create_oval(x - 2, y - 2, x + 2, y + 2, fill="#74313b", outline="")
+        item = self.pending[0] if self.pending and not self.manual else {}
+        if "span" in item:
+            self.stroke(item["span"], COLORS[0], "free", 0, 6, True)
         for i, chain in enumerate(self.chains):
             for s in chain:
-                self.stroke(s, COLORS[i], "free", 0, 5, True)
+                self.stroke(s, COLORS[i], "free", 0, 9 if i == 0 else 4, True)
         self.guides(*self.chains)
-        a, b = map(self.g.total, self.chains)
-        self.status.config(text=f"{len(self.g.mm)} 片 · 待处理 {len(free)} 段")
-        self.sums.config(
-            text=f"A  {a:.2f} mm     B  {b:.2f} mm\n差值  {abs(a - b):.2f} mm"
+        self.update_review(free, item)
+
+    def update_review(self, free, item):
+        count = len(self.state["seams"])
+        hems = len(self.state["hems"])
+        done = count + hems
+        left = len(self.pending)
+        self.ready = not free and not any(self.chains)
+        self.status.config(text=f"已处理 {count} 组缝线 · {hems} 段下摆")
+        self.progress.config(
+            value=done, maximum=max(1, done + left + int(bool(free and not left)))
         )
+        if left > 1 and not self.manual:
+            if not self.skip.winfo_manager():
+                self.skip.pack(side="right", fill="x", expand=True, padx=(5, 0))
+        else:
+            self.skip.pack_forget()
+        self.modify.config(
+            text="返回建议"
+            if self.manual and left
+            else "重新推荐"
+            if self.manual
+            else "修改配对"
+            if item
+            else "手动编辑",
+        )
+        if self.manual:
+            if not self.tools.winfo_manager():
+                self.tools.pack(before=self.body, fill="x")
+        else:
+            self.tools.pack_forget()
+        adjusted = (
+            " · 已调整端片 " + "、".join(self.state["cap_ratios"])
+            if self.state.get("cap_ratios")
+            else ""
+        )
+        mode = "仅看异常" if self.quick else "逐组复核"
+        self.info.config(
+            text=f"{mode} · {len(self.g.mm)} 块裁片 · {self.source}{adjusted}"
+        )
+        self.primary.config(state="normal", bg="#1265ae")
+        self.sums.config(fg="#24425b")
+        for widget in self.details:
+            widget.config(text="", cursor="")
+        if self.ready:
+            self.title.config(text="没有待处理项")
+            self.sums.config(text="缝线和下摆已全部处理。")
+            self.note.config(text="保存后，相同版型可复用规则。")
+            self.primary.config(text="保存规则并导出")
+            return
+        if "span" in item:
+            s = item["span"]
+            self.title.config(text=f"确认下摆 · 还剩 {left} 项")
+            self.details[0].config(
+                text=f"{s['source']} 号片  ·  {HEM_NAMES[item['name']]}下摆"
+            )
+            self.sums.config(text=f"边长  {self.g.total([s]):.2f} mm")
+            self.note.config(text="蓝色这条边留作开口，无需缝合。")
+            self.primary.config(text="确认下摆    Enter")
+            self.modify.config(text="修改下摆")
+            return
+        reason = review_reason(self.g, self.state, item, self.partial) if item else ""
+        self.title.config(
+            text=f"手动修改 · 剩 {len(free)} 段"
+            if self.manual
+            else f"{reason or '确认缝线'} · 剩 {left} 项"
+        )
+        a, b = map(self.g.total, self.chains)
+        for i, (chain, length) in enumerate(zip(self.chains, (a, b))):
+            ids = " + ".join(str(k) for k in dict.fromkeys(s["source"] for s in chain))
+            self.details[i].config(
+                cursor="hand2" if self.manual and chain else "",
+                text=("蓝边  " if not i else "橙边  ")
+                + (f"{ids} 号片\n{length:.2f} mm" if chain else "待选择")
+                + ("   点击重选" if self.manual and chain else ""),
+            )
+        self.sums.config(
+            text=f"长度差  {abs(a - b):.2f} mm" if a and b else "请选两侧要缝合的边"
+        )
+        self.primary.config(
+            text="确认缝合    Enter", state="normal" if a and b else "disabled"
+        )
+        note = "沿虚线核对两端。蓝橙线重合时，\n橙线会显示在蓝线中间。"
+        if self.manual:
+            note = "左键选蓝边，右键选橙边，可连选。\n紫色为候选，Shift 点击可拆除。\n重合边可在裁片设置中限定选片。"
+            if self.mode.get() == 3:
+                note = "先选下摆位置，再点击要留作开口的边。"
+        if a and b and self.over_limit(a, b):
+            self.sums.config(fg="#ab4815")
+            fix = cap_fix(self.g, self.state, dict(a=self.chains[0], b=self.chains[1]))
+            if fix:
+                k, h, target = fix
+                note = f"超出月牙片容差 {CRESCENT_TOLERANCE_MM:g} mm。建议调整\n{k} 号端片高度至 {target:.2f} mm。\n仅修改导出副本，原图保持不变。"
+                self.primary.config(text="查看调整并确认…", bg="#a74b12")
+            else:
+                note = "长度差超过允许范围，请修改配对。"
+                self.primary.config(state="disabled")
+        elif reason == "核对方向":
+            self.sums.config(fg="#ab4815")
+            note = "反向连接的端点距离更短。\n请沿虚线核对两端是否接反。"
+        elif reason == "邻近边待核对":
+            note = "仅根据距离和长度找到相邻边。\n请确认这两条边确实需要缝合。"
+        elif reason == "核对长度":
+            self.sums.config(fg="#ab4815")
+            note = f"差异为 {abs(a - b) / max(a, b):.1%}，在允许范围内。\n请核对方向和长度后再确认。"
+        self.note.config(text=note)
 
 
 def edit(graph, name, reason):

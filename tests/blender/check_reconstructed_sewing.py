@@ -46,6 +46,21 @@ springs = [tuple(e.vertices) for e in mesh.edges if e.is_loose]
 assert len(springs) == obj["semantic_sewing_edges"] > 0
 assert all(owner[a] != owner[b] for a,b in springs)
 assert all(len({owner[i] for i in face.vertices}) == 1 for face in mesh.polygons)
+colors = []
+for material in mesh.materials:
+    nodes = material.node_tree.nodes
+    preview = nodes.active
+    assert preview.type == "TEX_IMAGE" and not preview.outputs[0].is_linked
+    colors.append(tuple(preview.image.pixels[:3]))
+    assert tuple(material.diffuse_color) == tuple(mesh.materials[0].diffuse_color)
+for face in mesh.polygons:
+    r, g, b = colors[face.material_index]
+    if owner[face.vertices[0]] in firm_owners:
+        assert r < g < b < 0.25, colors
+    else:
+        assert max(r, g, b) < 0.01, colors
+# Seam textures must have exactly the same background as unmarked faces.
+assert len(set(colors)) == 2, colors
 # Check every stitch segment, including the narrow gussets and multipart caps.
 edge_set = {frozenset(pair) for pair in springs}
 groups = list(layers["SEAM"])

@@ -354,7 +354,7 @@ def _panel_planes(panels, hems, seams, pairs, *, target=None):
     return planes, target
 
 
-def build_covers(filepath, semantic, source, selection, *, batch=False):
+def build_covers(filepath, semantic, source, selection, *, batch=False, preview_material=None):
     """Triangulate the paper once, then position it independently on each vehicle."""
     panels, seams, hems, pairs = semantic
     targets = [None]
@@ -363,11 +363,9 @@ def build_covers(filepath, semantic, source, selection, *, batch=False):
                    if name.startswith(("PANEL_UPPER", "PANEL_LOWER"))]
         length = max(lengths, default=np.ptp(np.asarray(panels["PANEL_CENTER"])[:, 0] / 1000))
         targets = _vehicle_targets(length, selection, batch=True)
-    firm = {
-        el.get("id")
-        for el in source.find(".//*[@id='PANEL']")
-        if el.get("data-fabric") == "firm"
-    }
+    fabrics = {el.get("id"): el.get("data-fabric")
+               for el in source.find(".//*[@id='PANEL']")}
+    face_runs = []
     hem_owners = {
         el.get("id"): el.get("data-panel") for el in source.find(".//*[@id='HEM']")
     }
@@ -397,7 +395,9 @@ def build_covers(filepath, semantic, source, selection, *, batch=False):
             faces.append(tuple(offset + j for j in ordered))
         members = list(range(offset, offset + len(xy)))
         groups["PANEL_" + owner] = members
-        if "PANEL_" + owner in firm:
+        fabric = fabrics.get("PANEL_" + owner)
+        face_runs.append((fabric, len(faces)))
+        if fabric == "firm":
             groups["CC_FABRIC_FIRM"].extend(members)
         groups["PANEL_" + (("LEFT" if upper else "RIGHT") if side else "TOP")].extend(
             members
@@ -427,13 +427,31 @@ def build_covers(filepath, semantic, source, selection, *, batch=False):
         springs.update(tuple(sorted(edge)) for edge in zip(paths[a], paths[b]))
     flat = np.vstack(flat).astype(np.float32).ravel()
     springs = sorted(springs)
+    # Faces are contiguous by panel. Share the slot indices across the batch.
+    materials = []
+    if preview_material and any(f in ("firm", "soft") for f, _ in face_runs):
+        slots = {}
+        indices = np.empty(len(faces), dtype=np.int32)
+        start = 0
+        for fabric, stop in face_runs:
+            key = fabric if fabric in ("firm", "soft") else None
+            if key not in slots:
+                slots[key] = len(materials)
+                materials.append(preview_material(key))
+            indices[start:stop] = slots[key]
+            start = stop
     covers = []
     if bpy.context.mode != "OBJECT":
         bpy.ops.object.mode_set(mode="OBJECT")
     for target in targets:
         planes, target = _panel_planes(panels, hems, seams, pairs, target=target)
         verts = np.vstack([xy @ planes[key][1] + planes[key][0] for key, xy in pieces.items()])
-        covers.append(_create_cover(filepath, target, verts, springs, faces, flat, groups, len(panels)))
+        cover = _create_cover(filepath, target, verts, springs, faces, flat, groups, len(panels))
+        for material in materials:
+            cover.data.materials.append(material)
+        if len(materials) > 1:
+            cover.data.polygons.foreach_set("material_index", indices)
+        covers.append(cover)
     print(f"Reconstructed sewing: {len(panels)} panels, {len(pairs)} pairs, "
           f"{len(springs)} springs × {len(covers)}")
     return covers

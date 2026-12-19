@@ -517,10 +517,12 @@ def _mark_overlay_material(obj, base, kinds, shapes, kind):
         links.new(current, mix.inputs[6])
         current = mix.outputs[2]
     links.new(current, base_input)
-    # Solid view draws unmarked faces with diffuse_color, so the Solid image
-    # uses it as background to blend with neighbouring faces.
-    solid_base = tuple(base.diffuse_color) if base is not None else MARK_DEFAULT_BASE_COLOR
-    material.diffuse_color = solid_base
+    # Match the panel's texture behind marks without tinting the render shader.
+    material.diffuse_color = tuple(base.diffuse_color) if base is not None else MARK_DEFAULT_BASE_COLOR
+    fabric = nodes.get("CC Fabric Preview")
+    solid_base = material.diffuse_color
+    if fabric and fabric.type == "TEX_IMAGE" and fabric.image:
+        solid_base = fabric.image.pixels[:4]
 
     # Solid-view preview only: left unlinked so EEVEE/Cycles ignore it.
     preview = nodes.new("ShaderNodeTexImage")

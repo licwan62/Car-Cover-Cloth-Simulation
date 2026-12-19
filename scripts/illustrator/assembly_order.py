@@ -25,7 +25,7 @@ def route(key, points, start, end, forward=True):
     return result
 
 
-def compile_order(order, measurements, front):
+def compile_order(order, measurements, front, *, crescents=()):
     """Model chooses the order, contacts, material, hems and fitting strategy."""
     spine = order["spine"]
     center = order["center"]
@@ -40,7 +40,7 @@ def compile_order(order, measurements, front):
             dict(
                 source=key,
                 role=role,
-                crescent=False,
+                crescent=key in crescents,
                 fabric="firm" if key in order["firm"] else "soft",
             )
         )
@@ -65,6 +65,16 @@ def compile_order(order, measurements, front):
 
     def corner_edges(key):
         pts = [s[:2] for s in pieces[key]]
+        if key in crescents:
+            # Clockwise crescent: the arc and chord meet at both tips.
+            top = min(range(len(pts)), key=lambda i: pts[i][1])
+            bottom = max(range(len(pts)), key=lambda i: pts[i][1])
+            return [
+                [],
+                route(key, pts, top, bottom),
+                [],
+                route(key, pts, top, bottom, False),
+            ]
         xs, ys = zip(*pts)
 
         # Four flanks between the corners may each contain many curves.
@@ -110,7 +120,10 @@ def compile_order(order, measurements, front):
             panel(k, name)
         k = keys[0]
         pts = pieces[k]
-        h = max(horizontal(k), key=lambda i: (pts[i][4], pts[i][1] * (-1 if name == "UPPER" else 1)))
+        h = max(
+            horizontal(k),
+            key=lambda i: (pts[i][4], pts[i][1] * (-1 if name == "UPPER" else 1)),
+        )
         left, right = lr(k, h)
         hem("LEFT" if name == "UPPER" else "RIGHT", [span(k, left, right)])
         left %= len(pts)
@@ -208,7 +221,9 @@ def compile_order(order, measurements, front):
         if cap[end]:
             if len(cap[end]) != 2:
                 raise ValueError("端部插条需上下配对")
-            edges[center][end] = cap[end][:1] + edges[center][end] + cap[end][1:]
+            neighbor = spine[pos + (1 if end == 1 else -1)] if crescents else center
+            target = neighbor if neighbor in crescents else center
+            edges[target][end] = cap[end][:1] + edges[target][end] + cap[end][1:]
     for a, b in zip(spine, spine[1:]):
         sew(edges[a][1], edges[b][3])
     for key, end, is_front in (

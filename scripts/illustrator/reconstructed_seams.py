@@ -404,28 +404,44 @@ def configure(pieces, add, front, stiff, feedback=None, confirm_trial=None):
 
     inset = 0.0
     offsets = side_offsets(sides)
-    if crescent_owners and not trial:
-        reason = "月牙连接"
-    elif double and abs(offsets[0] - offsets[1]) > 2 * SIDE_REVIEW_MM:
+    if double and abs(offsets[0] - offsets[1]) > 2 * SIDE_REVIEW_MM:
         # A common shift cannot meet both tolerances. Keep the original
         # pickup layout and let the side checks flag it for review.
         reason = "上下侧所需移动量不一致"
     else:
         inset = fit_center(sides, center)
         reason = "左移扩展" if inset < 0 else "右移缩短" if inset > 0 else "已对齐"
+    right_shift = 0.0
     if inset:
         top, bottom = center[3].points
         tr, br = center[1].points
+        if inset < 0 and left and owner(left[-1]) in crescent_owners:
+            # Keep both inserts fixed. If the extension reaches the left
+            # insert, share the remaining clearance between the two ends.
+            over = max(p[0] for run in caps[left[-1]] if run for p in run.points) - top[0]
+            if over >= 0:
+                room = min(p[0] for run in caps[right[0]] if run for p in run.points) - tr[0]
+                if room <= over:
+                    raise ValueError(f"顶片扩展后与月牙重叠，左右端片间距还需增加超过 {over-room:.2f} mm")
+                right_shift = min(-inset, (over + room) / 2)
         pieces = dict(pieces, center=lines([top, tr, br, bottom, top]))
 
-        def shift(point):
-            return (point[0] + inset, point[1])
-
-        for key, runs in moving_strips.items():
+        def move_panel(key, dx):
+            def shift(point):
+                return (point[0] + dx, point[1])
             pieces[key] = [(shift(a), shift(b), tuple(map(shift, controls)) if controls else None)
                            for a, b, controls in pieces[key]]
+        for key, runs in moving_strips.items():
+            move_panel(key, inset)
             for run in runs:
                 run.translate_x(inset)
+        if right_shift:
+            shifted = ["center", "strip-upper", "strip-lower", *moving_strips]
+            for key in shifted:
+                move_panel(key, right_shift)
+            owners = {owner(key) for key in shifted}
+            for run in {r for pair in pending for chain in pair for r in chain if r.owner in owners}:
+                run.translate_x(right_shift)
 
     if seven:
         # Emit after fitting so the left hems use the translated coordinates.
@@ -437,15 +453,13 @@ def configure(pieces, add, front, stiff, feedback=None, confirm_trial=None):
 
     if trial:
         if inset:
-            if center[3].points[0][0] <= max(p[0] for run in caps[left[-1]] if run for p in run.points):
-                raise ValueError("顶片扩展后与左月牙重叠")
             trial.append(f"顶片长度 {center[0].length:.2f} → {center[0].length-inset:.2f} mm")
         if feedback is not None:
             feedback["trial_changes"] = trial
 
     if feedback is not None:
         feedback["moved_strips"] = list(moving_strips) if inset else []
-        feedback.update(inset=inset, original=center[0].length, reason=reason,
+        feedback.update(inset=inset, right_shift=right_shift, original=center[0].length, reason=reason,
                         side_review=SIDE_REVIEW_MM, crescent_limit=CRESCENT_TOLERANCE_MM,
                         percent=round(100 * (1 - MIN_LENGTH_RATIO), 6), chains=[])
 
@@ -453,7 +467,9 @@ def configure(pieces, add, front, stiff, feedback=None, confirm_trial=None):
         path = add("PANEL", "PANEL_" + owner(key), segments, True)
         path.set("data-fabric", "firm" if key in stiff else "soft")
         if key == "center" and inset:
-            path.set("data-left-inset-mm", f"{inset:.6f}")
+            path.set("data-left-inset-mm", f"{inset+right_shift:.6f}")
+            if right_shift:
+                path.set("data-right-extension-mm", f"{right_shift:.6f}")
     for first, second in pending:
         emit_seam(first, second)
     if trial and not confirm_trial("\n".join(trial)):

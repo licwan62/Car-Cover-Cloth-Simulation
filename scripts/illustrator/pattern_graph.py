@@ -5,7 +5,7 @@ fraction t of segment i's arc length. The editor and exporter share this unit.
 """
 
 from collections import defaultdict
-from copy import deepcopy
+from copy import copy, deepcopy
 from hashlib import sha256
 import json
 from math import dist, hypot
@@ -15,11 +15,11 @@ import re
 import tempfile
 
 if __package__:
-    from .sewing_plan import export_plan, slice_points
+    from .sewing_plan import export_plan, slice_points, resize
     from .reconstructed_layout import millimetre_pieces, is_grey
     from .reconstructed_seams import Run, flatten
 else:
-    from sewing_plan import export_plan, slice_points
+    from sewing_plan import export_plan, slice_points, resize
     from reconstructed_layout import millimetre_pieces, is_grey
     from reconstructed_seams import Run, flatten
 
@@ -370,6 +370,29 @@ class Pattern:
             ]
             return state
 
+    def cap_edits(self, state):
+        # Store ratios so a rule also works on a uniformly rescaled drawing.
+        for key, ratio in state.get("cap_ratios", {}).items():
+            k = int(key)
+            if k not in self.box or not 0.85 <= ratio <= 1.15:
+                raise ValueError("端片高度调整超限")
+            _, top, _, bottom = self.box[k]
+            change = (bottom - top) * (ratio - 1)
+            yield dict(
+                source=k, dx=0, dy=-change / 2, width_change=0, height_change=change
+            )
+
+    def preview(self, state):
+        if not state.get("cap_ratios"):
+            return self
+        view = copy(self)
+        view.mm, view.box, view.geometry = self.mm.copy(), self.box.copy(), {}
+        for edit in self.cap_edits(state):
+            k = edit["source"]
+            view.mm[k] = resize(self.mm[k], edit)
+            view.box[k] = bounds(view.mm[k])
+        return view
+
     def compile(self, state, feedback=None, mode="手动配对"):
         panels = state["panels"]
         if sorted(p["source"] for p in panels) != list(self.mm):
@@ -390,7 +413,7 @@ class Pattern:
             ],
             seams=state["seams"],
             hems=state["hems"],
-            edits=[],
+            edits=list(self.cap_edits(state)),
             reason=mode,
         )
         for pair in plan["seams"]:

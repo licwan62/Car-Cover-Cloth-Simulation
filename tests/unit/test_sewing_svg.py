@@ -137,6 +137,28 @@ class SewingSVGTests(unittest.TestCase):
             self.assertTrue(all(c["gap"] <= 10 for c in data["chains"]))
             self.assertEqual(source.read_bytes(), raw)
 
+    def test_crescent_fit_keeps_inserts_fixed_and_aligns_both_sides(self):
+        root = ET.parse(ROOT / "SVG/归档/AI/改1/S3_HAIL-拼片.svg").getroot()
+        cap = root.find(".//*[@id='right-end']")
+        original = cap.get("d")
+        inserts = []
+        for width, extend in (("122.17", True), ("142.17", False)):
+            cap.set("d", original.replace("122.17", width))
+            data = {}
+            panels, _, _ = svg.convert_tree(root, feedback=data)
+            self.assertEqual(data["inset"] < 0, extend)
+            self.assertEqual(data["right_shift"] > 0, extend)
+            sides = [c for c in data["chains"] if c["side"]]
+            self.assertEqual(len(sides), 2)
+            self.assertTrue(all(c["gap"] < 1 for c in sides))
+            paths = {p.get("id"): p for p in panels}
+            inserts.append([paths["PANEL_" + key].get("d") for key in ("LEFTEND2", "RIGHTEND1")])
+            left, right, _ = svg.contour(paths["PANEL_CENTER"])[0]
+            self.assertAlmostEqual(right[0]-left[0], data["original"]-data["inset"], places=4)
+            self.assertGreater(left[0], svg.contour(paths["PANEL_LEFTEND2"])[-1][0][0])
+            self.assertLess(right[0], svg.contour(paths["PANEL_RIGHTEND1"])[-1][0][0])
+        self.assertEqual(*inserts)
+
     def test_crescent_insert_has_only_two_continuous_seams(self):
         root = ET.parse(ROOT / "SVG/归档/AI/改1/S3_HAIL-拼片.svg").getroot()
         panels, seams, hems = svg.convert_tree(root, compact=True)
@@ -512,19 +534,34 @@ class SewingSVGTests(unittest.TestCase):
                     self.assertIn("月牙最大轮廓差", summary)
                     self.assertTrue(any(c["limit"] == 10 for c in data["chains"]))
 
+    def test_export_opens_visual_report_only_on_request(self):
+        source = ROOT / "SVG/归档/AI/test/YXXL-525_HAIL-拼片.svg"
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "result.svg"
+            with patch.object(sys, "argv", ["optimize_svg.py", str(source)]), \
+                    patch("tkinter.filedialog.asksaveasfilename", return_value=str(output)), \
+                    patch.object(svg.webbrowser, "open", return_value=True) as browser, \
+                    patch.object(svg, "export_dialog", return_value=True):
+                svg.main(include_svg=True, compact=True, choose_output=True)
+            report = output.with_name("result_缝合报告.html")
+            self.assertTrue(report.is_file())
+            browser.assert_called_once_with(report.resolve().as_uri(), new=2)
+
     def test_yxxl_export_dialog_feedback(self):
         source = ROOT / "SVG/归档/AI/test/YXXL-525_HAIL-拼片.svg"
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "result.svg"
             with patch.object(sys, "argv", ["optimize_svg.py", str(source)]), \
                     patch("tkinter.filedialog.asksaveasfilename", return_value=str(output)), \
-                    patch("tkinter.messagebox.askyesno", return_value=False) as info:
+                    patch.object(svg.webbrowser, "open", side_effect=AssertionError), \
+                    patch.object(svg, "export_dialog", return_value=False) as info:
                 svg.main(include_svg=True, compact=True, choose_output=True)
             self.assertIn(output.name, info.call_args.args[1])
             self.assertNotIn(str(output.parent), info.call_args.args[1])
             self.assertNotIn("普通整组", info.call_args.args[1])
             self.assertLessEqual(len(info.call_args.args[1].splitlines()), 5)
-            self.assertIn("右移", info.call_args.args[1])
+            self.assertEqual("导出成功", info.call_args.args[0])
+            self.assertIn("26 对缝线", info.call_args.args[1])
             self.assertTrue(output.with_name("result_缝合报告.html").is_file())
             groups = ET.parse(output).getroot()
             self.assertEqual([len(g) for g in groups], [11, 52, 4])
@@ -539,9 +576,11 @@ class SewingSVGTests(unittest.TestCase):
             broken.write_text("<svg>", encoding="utf-8")
             with patch.object(sys, "argv", ["optimize_svg.py", str(broken)]), \
                     patch("tkinter.filedialog.asksaveasfilename", return_value=str(output)), \
-                    patch("tkinter.messagebox.askyesno", return_value=False) as error, self.assertRaises(SystemExit) as status:
+                    patch.object(svg, "export_dialog", return_value=False) as error, self.assertRaises(SystemExit) as status:
                 svg.main(include_svg=True, compact=True, choose_output=True)
             self.assertEqual(status.exception.code, 1)
+            self.assertEqual("导出失败", error.call_args.args[0])
+            self.assertIsNone(error.call_args.args[3])
             self.assertIn(broken.name, error.call_args.args[1])
             self.assertIn("no element found", error.call_args.args[1])
 

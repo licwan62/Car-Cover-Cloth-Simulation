@@ -19,6 +19,9 @@ def span(chain):
 
 def movement_text(data):
     offset = data["inset"]
+    right = data.get("right_shift", 0)
+    if right:
+        return f"左移 {-offset-right:.2f} mm，右端右移 {right:.2f} mm，边条同步移动"
     if not offset:
         return f"未移动（{data['reason']}）"
     note = "，左侧两块插片同步移动" if data.get("moved_strips") else ""
@@ -140,6 +143,15 @@ def render(data, name, seams, groups):
     panels = {} if groups is None else {
         el.get("id").removeprefix("PANEL_"): el.get("d") for el in groups[0]}
     paths = {el.get("id"): el.get("d") for el in seams}
+    issues = []
+    for c in data["chains"]:
+        direction = ("opposite" in c and
+                     c["start_gap"] + c["end_gap"] > c["opposite"] + data["side_review"])
+        over = c["svg_gap"] > c["limit"] + 1e-9
+        if direction or over or (c["side"] and max(c["gap"], c["svg_gap"]) > data["side_review"] + 1e-9):
+            issues.append(dict(start=c["start"], end=c["end"], side=c["side"] or "拼接",
+                               a=c["svg_a"], b=c["svg_b"], gap=c["svg_gap"],
+                               direction=direction, over=over, limit=c["limit"]))
     pairs = []
     for p in data["pairs"]:
         n = p["number"]
@@ -151,7 +163,7 @@ def render(data, name, seams, groups):
         pairs.append(dict(id=n, kind=kind, gap=round(p["gap"], 2),
                           owners=[p["left"], p["right"]],
                           paths=[paths[n + "_" + p[k]] for k in ("left", "right")]))
-    view = dict(panels=panels, pairs=pairs, inset=data["inset"],
+    view = dict(panels=panels, pairs=pairs, issues=issues, file=name, inset=data["inset"], rightShift=data.get("right_shift", 0),
                 trial=data.get("trial_changes", []), cap=data.get("trial_cap"),
                 warnings=data["warnings"], moved=data.get("moved_strips", []))
     template = Path(__file__).with_name("sewing_view.html").read_text("utf8")

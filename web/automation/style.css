@@ -816,3 +816,17 @@ iframe {
     min-width: 196px;
   }
 }
+
+#cars .modelFolder {
+  margin-left: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  padding: 2px 4px;
+  font-size: 12px;
+  min-height: 22px;
+  height: auto;
+}
+#cars .modelFolder:hover {
+  text-decoration: underline;
+}

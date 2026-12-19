@@ -1,6 +1,7 @@
 """Blender's per-installation menu for running the project's on-disk scripts."""
 
 from pathlib import Path
+import importlib.util
 import sys
 import traceback
 from types import ModuleType
@@ -198,12 +199,20 @@ CLASSES = (CC_OT_run_project_script, *GROUPS, CC_MT_other_scripts, CC_MT_project
 
 
 def register():
+    global vehicle_panel
+    spec = importlib.util.spec_from_file_location(
+        "cc_vehicle_panel", SCRIPT_DIR.parent / "modules/cc_vehicle_panel.py"
+    )
+    vehicle_panel = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(vehicle_panel)
     for cls in CLASSES:
         bpy.utils.register_class(cls)
     bpy.types.VIEW3D_MT_editor_menus.append(draw_project_menu)
+    vehicle_panel.register()
 
 
 def unregister():
+    vehicle_panel.unregister()
     bpy.types.VIEW3D_MT_editor_menus.remove(draw_project_menu)
     for cls in reversed(CLASSES):
         bpy.utils.unregister_class(cls)

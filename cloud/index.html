@@ -1,0 +1,781 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>自动套车</title>
+    <style>
+      :root {
+        --bg: #f4f6fa;
+        --paper: white;
+        --ink: #182b43;
+        --line: #dce3eb;
+        --sub: #607086;
+        --accent: #175bc6;
+        --tint: #e8f1ff;
+      }
+      :root[data-site-theme="dark"] {
+        color-scheme: dark;
+        --bg: #101722;
+        --paper: #192435;
+        --ink: #eef5ff;
+        --line: #364458;
+        --sub: #afc2db;
+        --accent: #90bcff;
+        --tint: #223e61;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font:
+          14px/1.55 "Microsoft YaHei",
+          sans-serif;
+      }
+      #desk {
+        padding: 20px 24px;
+      }
+      h1 {
+        font-size: 22px;
+        margin: 0 auto 0 0;
+      }
+      h2 {
+        font-size: 18px;
+      }
+      a {
+        color: var(--accent);
+      }
+      .tools {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-bottom: 14px;
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+        color: inherit;
+        border-radius: 7px;
+        background: var(--paper);
+        border: 1px solid var(--line);
+        padding: 5px 10px;
+        min-height: 34px;
+        max-width: 100%;
+      }
+      button,
+      tr[data-id] {
+        cursor: pointer;
+      }
+      button:hover,
+      tr[data-id]:hover,
+      .on {
+        background: var(--tint);
+        color: var(--accent);
+      }
+      button:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+      .go {
+        background: #195ec9;
+        color: white;
+      }
+      #q {
+        flex: 1;
+        min-width: 180px;
+      }
+      small,
+      #status {
+        color: var(--sub);
+      }
+      #layout {
+        display: grid;
+        grid-template-columns: 214px minmax(0, 1fr);
+        gap: 16px;
+      }
+      #catalog,
+      #sheet {
+        background: var(--paper);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        overflow: auto;
+      }
+      #catalog {
+        padding: 10px;
+        max-height: 75vh;
+      }
+      #catalog button {
+        width: 100%;
+        display: flex;
+        justify-content: space-between;
+        border: none;
+        margin-top: 3px;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        text-align: left;
+        white-space: nowrap;
+      }
+      td,
+      th {
+        padding: 7px 12px;
+        border-bottom: 1px solid var(--line);
+      }
+      th {
+        color: var(--sub);
+        font-weight: 500;
+      }
+      td img {
+        display: block;
+        width: 86px;
+        height: 42px;
+        object-fit: contain;
+      }
+      input[type="checkbox"] {
+        min-height: 16px;
+        width: 16px;
+        accent-color: #175bc6;
+      }
+      #pager {
+        justify-content: end;
+        margin-top: 10px;
+      }
+      dialog {
+        width: min(620px, 96vw);
+        max-width: none;
+        height: 100dvh;
+        max-height: none;
+        margin: 0 0 0 auto;
+        padding: 0;
+        color: inherit;
+        border: 0;
+        background: var(--paper);
+      }
+      dialog::backdrop {
+        background: #081b385e;
+      }
+      #detail {
+        padding: 20px;
+        overflow-wrap: anywhere;
+      }
+      #detail img {
+        width: 100%;
+        display: block;
+        border-radius: 8px;
+      }
+      #detail input,
+      #detail select {
+        width: 100%;
+        margin-bottom: 10px;
+      }
+      pre {
+        white-space: pre-wrap;
+        word-break: break-word;
+        font-size: 13px;
+      }
+      dialog.wide {
+        width: min(1400px, 100vw);
+      }
+      .pair {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 14px;
+      }
+      .pair article {
+        min-width: 0;
+      }
+      #message {
+        color: #bc5626;
+      }
+      @media (max-width: 760px) {
+        #desk {
+          padding: 12px 16px;
+        }
+        #layout,
+        .pair {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        #catalog {
+          max-height: 138px;
+        }
+        dialog,
+        dialog.wide {
+          width: 100vw;
+          height: 83dvh;
+          margin: auto 0 0;
+          border-radius: 18px 18px 0 0;
+        }
+        #detail:before {
+          display: block;
+          content: "";
+          margin: 0 auto 12px;
+          width: 42px;
+          height: 4px;
+          background: var(--line);
+          border-radius: 4px;
+        }
+      }
+      @media (max-width: 760px) {
+        html[data-workspace] #desk h1,
+        html[data-workspace] #q,
+        html[data-workspace] #detail:before {
+          display: none;
+        }
+        #desk {
+          padding-bottom: 96px;
+        }
+        td {
+          white-space: normal;
+          min-width: 110px;
+        }
+        td:first-child {
+          min-width: 32px;
+        }
+        td:nth-child(3) {
+          min-width: 165px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="desk">
+      <div class="tools">
+        <h1>自动套车</h1>
+        <span id="status">读取资料中…</span
+        ><a href="/car/custom-analysis.html#fits">F1 套车图库 ↗</a
+        ><button id="reload">刷新</button>
+      </div>
+      <div class="tools" id="tabs"></div>
+      <div class="tools">
+        <input
+          id="q"
+          type="search"
+          placeholder="搜索名称、永久 ID、旧名或规格"
+        /><button id="clear">清空选择</button><button id="compare">对比</button
+        ><button id="sync" class="go" hidden>同步新增模型与版型</button
+        ><small id="receipt"></small>
+      </div>
+      <div id="message" role="status"></div>
+      <div id="layout">
+        <div id="catalog">
+          <input id="filter" placeholder="搜索目录" />
+          <div id="groups"></div>
+        </div>
+        <div>
+          <div id="sheet"></div>
+          <div class="tools" id="pager"></div>
+        </div>
+      </div>
+    </div>
+    <dialog id="panel"><div id="detail"></div></dialog>
+    <script>
+      const $ = (id) => document.getElementById(id),
+        panel = $("panel"),
+        detail = $("detail"),
+        names = {
+          models: "模型审核",
+          patterns: "缝纫版型",
+          drawings: "F0 图纸",
+          jobs: "任务队列",
+          history: "历史试套",
+        },
+        cars = new Set(),
+        patterns = new Set(),
+        results = new Set();
+      let data,
+        tab = "models",
+        group = "",
+        page = 0,
+        origin,
+        rows = [],
+        busy = false;
+      const esc = (x) =>
+        String(x ?? "—")
+          .replaceAll("&", "&amp;")
+          .replaceAll("<", "&lt;")
+          .replaceAll(">", "&gt;")
+          .replaceAll('"', "&quot;");
+      const action = (title, fn, parent, disabled = false) => {
+        let b = document.createElement("button");
+        b.textContent = title;
+        b.onclick = fn;
+        b.disabled = disabled;
+        parent.append(b);
+        return b;
+      };
+      const match = (x, q) =>
+        q
+          .toLowerCase()
+          .trim()
+          .split(/\s+/)
+          .every((w) => JSON.stringify(x).toLowerCase().includes(w));
+      const groupOf = (x) =>
+        x.state ||
+        x.review?.status ||
+        ("ok" in x
+          ? x.ok
+            ? "可运行"
+            : x.draft
+              ? "草稿"
+              : x.archive
+                ? "历史版"
+                : "待核"
+          : "") ||
+        x.category ||
+        "其他";
+      const view = (x) =>
+        x.image
+          ? "images/" + encodeURIComponent(x.image)
+          : "result/" + x.id + "/six";
+      const hem = (x) =>
+        x.metrics
+          ? ["TOP_FRONT", "TOP_REAR", "LEFT", "RIGHT"]
+              .map((k) => x.metrics.hem[k])
+              .join(" / ") +
+            " mm · " +
+            x.metrics.frame +
+            " 帧"
+          : "—";
+      function choose(k) {
+        tab = k;
+        group = "";
+        page = 0;
+        $("q").value = $("filter").value = "";
+        draw();
+      }
+      function counts() {
+        $("sync").hidden = data.level < 2;
+        $("sync").disabled = busy || data.sync.pending;
+        $("receipt").textContent = data.sync.pending
+          ? "等待工作站同步…"
+          : data.sync.error ||
+            (data.sync.finished
+              ? "最近同步 " +
+                new Date(data.sync.finished * 1000).toLocaleString() +
+                " · 模型 " +
+                data.sync.models +
+                " · 版型 " +
+                data.sync.patterns
+              : "");
+        $("compare").textContent = "对比 (" + results.size + ")";
+        $("compare").disabled = results.size < 2 || results.size > 4;
+      }
+      function draw() {
+        if (!data) return;
+        $("tabs").replaceChildren();
+        for (let [k, n] of Object.entries(names))
+          action(
+            n + " " + data[k].length,
+            () => choose(k),
+            $("tabs"),
+          ).className = k === tab ? "on" : "";
+        counts();
+        let a = data[tab].filter((x) => match(x, $("q").value));
+        $("groups").replaceChildren();
+        for (let k of ["", ...new Set(a.map(groupOf))]) {
+          if (k && !match(k, $("filter").value)) continue;
+          let count = k ? a.filter((x) => groupOf(x) === k).length : a.length;
+          action(
+            (k || "全部") + " · " + count,
+            () => {
+              group = k;
+              page = 0;
+              draw();
+            },
+            $("groups"),
+          ).className = k === group ? "on" : "";
+        }
+        rows = a.filter((x) => !group || groupOf(x) === group);
+        let last = Math.max(0, Math.ceil(rows.length / 16) - 1);
+        page = Math.min(page, last);
+        const fields = {
+          models: ["预览", "单车模型", "长 × 宽 × 高 (mm)", "A0 规格", "审核"],
+          patterns: ["版型", "尺码", "裁片", "SHA256", "状态"],
+          drawings: ["图纸", "车型", "年份", "版本", "分类"],
+          jobs: ["模型", "版型", "状态", "前 / 后 / 左 / 右", "尝试"],
+          history: ["原模型", "原版型", "前 / 后 / 左 / 右", "记录"],
+        }[tab];
+        $("sheet").innerHTML =
+          "<table><thead><tr><th></th>" +
+          fields.map((h) => "<th>" + h + "</th>").join("") +
+          "</tr></thead><tbody></tbody></table>";
+        const body = $("sheet").querySelector("tbody");
+        if (!rows.length)
+          body.innerHTML = '<tr><td colspan="6">暂无记录</td></tr>';
+        for (let x of rows.slice(page * 16, page * 16 + 16)) {
+          let tr = body.insertRow();
+          tr.tabIndex = 0;
+          tr.dataset.id = x.id;
+          let cell = tr.insertCell(),
+            set =
+              tab === "models" ? cars : tab === "patterns" ? patterns : results;
+          if (x.metrics) {
+            let box = document.createElement("input");
+            box.type = "checkbox";
+            box.checked = set.has(x.id);
+            box.ariaLabel = "选择 " + x.name;
+            box.onchange = () => {
+              box.checked ? set.add(x.id) : set.delete(x.id);
+              counts();
+            };
+            cell.append(box);
+          }
+          let vals =
+            tab === "models"
+              ? [
+                  x.name,
+                  [x.length_mm, x.width_mm, x.height_mm].join(" × "),
+                  x.review.status === "通过"
+                    ? x.review.dimension
+                    : x.vehicle_id,
+                  groupOf(x),
+                ]
+              : tab === "patterns"
+                ? [
+                    x.name,
+                    x.size,
+                    x.panel_count,
+                    x.sha256?.slice(0, 12),
+                    groupOf(x),
+                  ]
+                : tab === "drawings"
+                  ? [
+                      x.pattern_code,
+                      x.vehicle,
+                      x.year_ranges,
+                      x.edition,
+                      x.category,
+                    ]
+                  : tab === "history"
+                    ? [x.name, x.pattern, hem(x), x.id]
+                    : [x.name, x.pattern, x.state, hem(x), x.attempt];
+          if (tab === "models")
+            tr.insertCell().innerHTML =
+              '<img loading="lazy" src="' + view(x) + '">';
+          vals.forEach((v) => (tr.insertCell().textContent = v ?? "—"));
+          tr.onclick = (e) => {
+            if (e.target.tagName !== "INPUT") show(x, tr);
+          };
+          tr.onkeydown = (e) => {
+            if (e.target === tr && ["Enter", " "].includes(e.key)) {
+              e.preventDefault();
+              show(x, tr);
+            }
+          };
+        }
+        $("pager").textContent =
+          rows.length + " 条 · " + (page + 1) + " / " + (last + 1) + " ";
+        action(
+          "上一页",
+          () => {
+            page--;
+            draw();
+          },
+          $("pager"),
+          !page,
+        );
+        action(
+          "下一页",
+          () => {
+            page++;
+            draw();
+          },
+          $("pager"),
+          page === last,
+        );
+      }
+      function openPanel(el, html, wide = false) {
+        origin = el;
+        panel.className = wide ? "wide" : "";
+        detail.innerHTML = html + '<p id="err" role="alert"></p>';
+        history.pushState({ panel: true }, "");
+        panel.showModal();
+        panel.scrollTop = 0;
+      }
+      function dismiss() {
+        if (panel.open) {
+          panel.close();
+          origin?.focus({ preventScroll: true });
+        }
+      }
+      function closePanel() {
+        dismiss();
+        if (history.state?.panel) history.back();
+      }
+      onpopstate = dismiss;
+      panel.oncancel = (e) => {
+        e.preventDefault();
+        closePanel();
+      };
+      panel.onpointerdown = (e) => {
+        if (e.target === panel) {
+          let b = panel.getBoundingClientRect();
+          if (
+            e.clientX < b.left ||
+            e.clientY < b.top ||
+            e.clientX > b.right ||
+            e.clientY > b.bottom
+          )
+            closePanel();
+        }
+      };
+      let start;
+      panel.ontouchstart = (e) =>
+        (start = panel.scrollTop ? null : e.touches[0].clientY);
+      panel.ontouchend = (e) => {
+        if (start != null && e.changedTouches[0].clientY - start > 95)
+          closePanel();
+      };
+      function tile(x) {
+        return (
+          "<article><b>" +
+          esc(x.name) +
+          "</b><p>" +
+          esc(x.pattern) +
+          (x.atlas ? " · 301 六视图" : " · 历史网格预览") +
+          "</p><p>前 / 后 / 左 / 右　" +
+          esc(hem(x)) +
+          '</p><a target="_blank" href="' +
+          view(x) +
+          '"><img src="' +
+          view(x) +
+          '"></a></article>'
+        );
+      }
+      function show(x, tr) {
+        openPanel(
+          tr,
+          "<h2>" +
+            esc(x.name || x.vehicle) +
+            "</h2>" +
+            (x.metrics
+              ? tile(x)
+              : x.image
+                ? '<img src="' + view(x) + '">'
+                : "") +
+            '<div id="controls"></div><details><summary>完整字段及版本</summary><pre>' +
+            esc(JSON.stringify(x, null, 2)) +
+            "</pre></details>",
+        );
+        let c = $("controls");
+        if (tab === "models") {
+          c.innerHTML =
+            "<p>" +
+            esc(x.id) +
+            " · " +
+            esc(x.original_name) +
+            "</p><p>" +
+            esc([x.vehicle_reason, ...x.warnings].join(" ")) +
+            "</p><p>" +
+            esc(
+              x.review.note || "请核对年款、驾驶室与货箱，确认模型使用权限。",
+            ) +
+            "</p>";
+          if (data.level >= 2) {
+            c.innerHTML +=
+              '<input list="specs" id="dim" placeholder="搜索或粘贴 A0 DIMENSION-ID" value="' +
+              esc(x.review.dimension || x.vehicle_id || "") +
+              '"><datalist id="specs">' +
+              x.vehicle_candidates
+                .map((v) => '<option value="' + esc(v.id) + '">')
+                .join("") +
+              '</datalist><input type="number" id="year" placeholder="F1 单年年款" value="' +
+              esc(x.review.year || x.name.match(/^\d{4}/)?.[0] || "") +
+              '"><input id="note" placeholder="填写审核依据或撤销原因" maxlength="500">';
+            for (let status of ["通过", "撤销"])
+              action(
+                status,
+                () =>
+                  edit({
+                    action: "review",
+                    id: x.id,
+                    version: x.version,
+                    rev: x.review.rev,
+                    status,
+                    year: $("year").value,
+                    dimension: $("dim").value,
+                    note: $("note").value,
+                  }),
+                c,
+              );
+          }
+        }
+        if (tab === "history" && data.level >= 1) {
+          c.innerHTML =
+            "<p>从已保存的烘焙工程导出，不重新模拟。请先在模型审核中核对单年规格。</p>";
+          action(
+            "用 301 导出六视图",
+            () => edit({ action: "export", id: x.id }),
+            c,
+          );
+        }
+        if (tab === "jobs") {
+          c.innerHTML =
+            "<p>" +
+            esc(x.state) +
+            " · " +
+            esc(x.actor) +
+            " · " +
+            new Date(x.created * 1000).toLocaleString() +
+            "</p><pre>" +
+            esc(x.log || "") +
+            "</pre>";
+          if (x.metrics)
+            c.innerHTML += [
+              "left",
+              "right",
+              "front",
+              "rear",
+              "front-left",
+              "rear-right",
+            ]
+              .map(
+                (k) =>
+                  '<a target="_blank" href="result/' +
+                  x.id +
+                  "/" +
+                  k +
+                  '">' +
+                  k +
+                  "</a> ",
+              )
+              .join(" ");
+          if (data.level && ["完成", "归档"].includes(x.state))
+            c.innerHTML +=
+              '<p><a href="handoff/' +
+              x.id +
+              '">下载 F1 交接包</a> · 已入 F1 图库 ' +
+              esc(x.fit_id) +
+              "</p>";
+          if (x.state === "待审核") {
+            let m = data.models.find((v) => v.id === x.mid);
+            if (!x.geometry || m?.sha256 !== x.geometry || !x.svg) {
+              c.innerHTML +=
+                "<p>历史几何指纹或版型校验缺失，保留预览，暂不可入库。</p>";
+              return;
+            }
+            if (m.review.status !== "通过") {
+              c.innerHTML +=
+                "<p>请先审核模型 " + esc(m.id) + "，确认单年规格。</p>";
+              return;
+            }
+            c.innerHTML +=
+              "<p>将写入 F1 · " +
+              esc(m.review.year) +
+              " · " +
+              esc(m.review.dimension) +
+              " · 仅模拟，实车未验证</p>";
+          }
+          for (let [state, a, label, l] of [
+            ["等待", "cancel", "取消", 1],
+            ["失败", "retry", "重试", 1],
+            ["待审核", "approve", "审核通过并写入 F1", 2],
+            ["完成", "archive", "归档", 2],
+          ])
+            if (x.state === state && data.level >= l)
+              action(
+                label,
+                () => edit({ action: a, id: x.id, attempt: x.attempt }),
+                c,
+              );
+        }
+      }
+      async function refresh() {
+        try {
+          let r = await fetch("data", { cache: "no-store" });
+          if (!r.ok) throw Error(r.status);
+          data = await r.json();
+          $("status").textContent =
+            "自动套车已暂停 · " +
+            (data.online ? "工作站在线" : "等待工作站") +
+            " · " +
+            ["只读", "编辑", "审核", "管理"][data.level] +
+            " · A0 " +
+            data.a0;
+          draw();
+        } catch (e) {
+          $("message").textContent = "读取失败，请检查登录或网络 " + e;
+        }
+      }
+      async function edit(d) {
+        if (busy) return;
+        busy = true;
+        counts();
+        try {
+          let r = await fetch("edit", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-Fit-Request": "1",
+            },
+            body: JSON.stringify(d),
+          });
+          if (!r.ok)
+            throw Error(
+              r.status === 409
+                ? "请核对单年规格、审核依据、版本或重复任务，刷新后重试"
+                : [502, 504].includes(r.status)
+                  ? "F1 暂未完成，请使用原账号重试，已上传部分会复用。"
+                  : "操作失败 " + r.status,
+            );
+          closePanel();
+          if (d.action === "export") {
+            cars.clear();
+            patterns.clear();
+            choose("jobs");
+          }
+          await refresh();
+          if (d.id)
+            Array.from(document.querySelectorAll("tr[data-id]"))
+              .find((el) => el.dataset.id === d.id)
+              ?.focus();
+        } catch (e) {
+          ($("err") || $("message")).textContent = e.message;
+        } finally {
+          busy = false;
+          counts();
+        }
+      }
+      $("sync").onclick = () => edit({ action: "sync" });
+      $("compare").onclick = () =>
+        openPanel(
+          $("compare"),
+          '<div class="pair">' +
+            [...data.jobs, ...data.history]
+              .filter((x) => results.has(x.id))
+              .map(tile)
+              .join("") +
+            "</div>",
+          true,
+        );
+      $("clear").onclick = () => {
+        cars.clear();
+        patterns.clear();
+        results.clear();
+        draw();
+      };
+      $("q").oninput = $("filter").oninput = () => {
+        page = 0;
+        draw();
+      };
+      $("reload").onclick = refresh;
+      refresh();
+      setInterval(() => {
+        if (
+          !document.hidden &&
+          !panel.open &&
+          (tab === "jobs" || data?.sync.pending) &&
+          (!document.activeElement.closest("tr") || data?.sync.pending)
+        )
+          refresh();
+      }, 6000);
+    </script>
+  </body>
+</html>
+
