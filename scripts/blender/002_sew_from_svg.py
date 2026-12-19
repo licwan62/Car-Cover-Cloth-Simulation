@@ -53,11 +53,24 @@ def _distance_to_segment(point, start, end):
     return (point - (start + factor * delta)).length
 
 
-def _distance_to_polyline(point, polyline):
-    return min(
-        _distance_to_segment(point, polyline[index - 1], polyline[index])
-        for index in range(1, len(polyline))
-    )
+def _mapped_indices(points, path, tolerance, *, panel=False):
+    """Reject distant points cheaply, retaining the exact segment test at the rim."""
+    low, high = _bounds_2d([path])
+    pad = tolerance + 1e-6
+    segments = [(min(a.x, b.x) - pad, max(a.x, b.x) + pad,
+                 min(a.y, b.y) - pad, max(a.y, b.y) + pad, a, b)
+                for a, b in zip(path, path[1:])]
+    selected = set()
+    for index, point in points.items():
+        x, y = point.x, point.y
+        if not (low.x - pad <= x <= high.x + pad and low.y - pad <= y <= high.y + pad):
+            continue
+        if (panel and _inside_polygon(point, path)) or any(
+            _distance_to_segment(point, a, b) <= tolerance
+            for x0, x1, y0, y1, a, b in segments if x0 <= x <= x1 and y0 <= y <= y1
+        ):
+            selected.add(index)
+    return selected
 
 
 def _cubic(a, b, c, d, factor):
@@ -164,8 +177,9 @@ def _element_polyline(element):
     raise ValueError(f"Unsupported semantic SVG element: {kind}")
 
 
-def _semantic_svg(filepath):
-    root = ET.parse(filepath).getroot()
+def _semantic_svg(filepath, *, root=None):
+    if root is None:
+        root = ET.parse(filepath).getroot()
     panels = {}
     seams = {}
     hems = {}
@@ -283,14 +297,17 @@ def _best_mapper(panel_paths, seam_paths, boundary_points, boundary_segments):
     probes = [point for path in seam_paths.values() for point in path]
     best = None
     for mapper in _candidate_mappers(svg_bounds, mesh_bounds):
-        mapped_probes = [mapper(point) for point in probes]
-        error = sum(
-            min(
+        total = 0.0
+        for probe in probes:
+            point = mapper(probe)
+            total += min(
                 _distance_to_segment(point, start, end)
                 for start, end in boundary_segments
             )
-            for point in mapped_probes
-        ) / len(probes)
+            # All distances are nonnegative. A tie keeps the earlier orientation.
+            if best is not None and total / len(probes) >= best[0]:
+                break
+        error = total / len(probes)
         if best is None or error < best[0]:
             best = (error, mapper)
     return best
@@ -440,22 +457,40 @@ def _cumulative_lengths(path, coordinates):
     return values
 
 
-def _sample_path(path, coordinates, count):
-    cumulative = _cumulative_lengths(path, coordinates)
-    total = cumulative[-1]
-    if total <= 0.0:
-        raise RuntimeError("Seam Path 长度为零。")
-    result = []
-    for sample in range(count):
-        target = total * sample / (count - 1)
-        right = bisect_left(cumulative, target)
-        candidates = (max(0, right - 1), min(right, len(path) - 1))
-        nearest = min(candidates, key=lambda index: abs(cumulative[index] - target))
-        # Match the original first-index tie break, including zero-length edges.
-        nearest = bisect_left(cumulative, cumulative[nearest])
-        if not result or result[-1] != path[nearest]:
-            result.append(path[nearest])
-    return result, total
+def _nearest_arc_index(lengths, fraction):
+    target = lengths[-1] * fraction
+    right = bisect_left(lengths, target)
+    if right and target - lengths[right - 1] <= lengths[right] - target:
+        return right - 1
+    return right
+
+
+def _paired_arc_vertices(path_a, path_b, lengths_a, lengths_b):
+    """Snap shared arc fractions to existing vertices, reserving both endpoints."""
+    intervals = min(len(path_a), len(path_b)) - 1
+    yield path_a[0], path_b[0]
+    candidates = []
+    for step in range(1, intervals):
+        fraction = step / intervals
+        a = _nearest_arc_index(lengths_a, fraction)
+        b = _nearest_arc_index(lengths_b, fraction)
+        if 0 < a < len(path_a) - 1 and 0 < b < len(path_b) - 1:
+            error = abs(lengths_a[a] / lengths_a[-1] - fraction)
+            error += abs(lengths_b[b] / lengths_b[-1] - fraction)
+            candidates.append((error, a, b))
+
+    # If several stations hit the same vertex, keep the closest available
+    # station as a pair. Independent deduplication shifts subsequent stitches.
+    used_a, used_b = set(), set()
+    accepted = []
+    for _, a, b in sorted(candidates):
+        if a not in used_a and b not in used_b:
+            accepted.append((a, b))
+            used_a.add(a)
+            used_b.add(b)
+    for a, b in sorted(accepted):
+        yield path_a[a], path_b[b]
+    yield path_a[-1], path_b[-1]
 
 
 def build_semantic_sewing(obj, filepath, semantic_data=None):
@@ -468,7 +503,8 @@ def build_semantic_sewing(obj, filepath, semantic_data=None):
     mesh = obj.data
     boundary_edges, boundary_indices = _boundary_data(mesh)
     coordinates = {vertex.index: vertex.co.copy() for vertex in mesh.vertices}
-    boundary_points = [Vector((coordinates[index].x, coordinates[index].y)) for index in boundary_indices]
+    xy = {i: v.xy for i, v in coordinates.items()}
+    boundary_points = {i: xy[i] for i in boundary_indices}
     boundary_segments = [
         (
             Vector((coordinates[start].x, coordinates[start].y)),
@@ -485,7 +521,7 @@ def build_semantic_sewing(obj, filepath, semantic_data=None):
     semantic_edges = dict(seams)
     semantic_edges.update(hems)
     mapping_error, mapper = _best_mapper(
-        panels, semantic_edges, boundary_points, boundary_segments
+        panels, semantic_edges, boundary_points.values(), boundary_segments
     )
     if mapping_error > tolerance * MAX_MAPPING_ERROR_FACTOR:
         raise RuntimeError(
@@ -495,11 +531,7 @@ def build_semantic_sewing(obj, filepath, semantic_data=None):
 
     for name, svg_path in panels.items():
         mapped_path = [mapper(point) for point in svg_path]
-        selected = {
-            vertex.index for vertex in mesh.vertices
-            if _inside_polygon(Vector((vertex.co.x, vertex.co.y)), mapped_path)
-            or _distance_to_polyline(Vector((vertex.co.x, vertex.co.y)), mapped_path) <= tolerance
-        }
+        selected = _mapped_indices(xy, mapped_path, tolerance, panel=True)
         if not selected:
             raise RuntimeError(f"{name} 没有映射到 Mesh 顶点。")
         _replace_group(obj, name, selected)
@@ -507,12 +539,7 @@ def build_semantic_sewing(obj, filepath, semantic_data=None):
     mapped_boundary_groups = {}
     for name, svg_path in semantic_edges.items():
         mapped_path = [mapper(point) for point in svg_path]
-        selected = {
-            index for index in boundary_indices
-            if _distance_to_polyline(
-                Vector((coordinates[index].x, coordinates[index].y)), mapped_path
-            ) <= tolerance
-        }
+        selected = _mapped_indices(boundary_points, mapped_path, tolerance)
         if len(selected) < 2:
             raise RuntimeError(f"{name} 只映射到 {len(selected)} 个边界顶点。")
         _replace_group(obj, name, selected)
@@ -524,31 +551,23 @@ def build_semantic_sewing(obj, filepath, semantic_data=None):
         _replace_group(obj, f"{name}_A", [path[0]])
         _replace_group(obj, f"{name}_B", [path[-1]])
 
-    if DELETE_EXISTING_LOOSE_EDGES:
-        bm = bmesh.new()
-        bm.from_mesh(mesh)
-        loose = [edge for edge in bm.edges if not edge.link_faces]
-        if loose:
-            bmesh.ops.delete(bm, geom=loose, context="EDGES")
-        bm.to_mesh(mesh)
-        bm.free()
-
     connectors = []
     degree = defaultdict(int)
     for name_a, name_b in seam_pairs:
         path_a = mapped_boundary_groups[name_a]
         path_b = mapped_boundary_groups[name_b]
-        count = max(2, min(len(path_a), len(path_b)))
-        sampled_a, length_a = _sample_path(path_a, coordinates, count)
-        sampled_b, length_b = _sample_path(path_b, coordinates, count)
+        lengths_a = _cumulative_lengths(path_a, coordinates)
+        lengths_b = _cumulative_lengths(path_b, coordinates)
+        length_a, length_b = lengths_a[-1], lengths_b[-1]
+        if min(length_a, length_b) <= 0:
+            raise RuntimeError(f"{name_a} ↔ {name_b}: Seam Path 长度为零。")
         difference = abs(length_a - length_b) / max(length_a, length_b)
         if difference > MAX_LENGTH_DIFFERENCE_RATIO:
             raise RuntimeError(
                 f"{name_a} ↔ {name_b} 长度差 {difference:.1%} 超过 "
                 f"{MAX_LENGTH_DIFFERENCE_RATIO:.0%}。"
             )
-        pair_count = min(len(sampled_a), len(sampled_b))
-        for index_a, index_b in zip(sampled_a[:pair_count], sampled_b[:pair_count]):
+        for index_a, index_b in _paired_arc_vertices(path_a, path_b, lengths_a, lengths_b):
             if index_a == index_b:
                 continue
             degree[index_a] += 1
@@ -560,6 +579,10 @@ def build_semantic_sewing(obj, filepath, semantic_data=None):
     connectors = sorted(set(connectors))
     bm = bmesh.new()
     bm.from_mesh(mesh)
+    if DELETE_EXISTING_LOOSE_EDGES:
+        loose = [edge for edge in bm.edges if not edge.link_faces]
+        for edge in loose:
+            bm.edges.remove(edge)
     bm.verts.ensure_lookup_table()
     existing = {tuple(sorted((edge.verts[0].index, edge.verts[1].index))) for edge in bm.edges}
     for start, end in connectors:

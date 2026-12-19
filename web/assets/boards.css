@@ -1,0 +1,235 @@
+/* Use the live ECS palette. Fallback values also support standalone Flask previews. */
+body {
+  margin: 0;
+  background: var(--ui-bg, #f1f4f9);
+  color: var(--ui-ink, #162539);
+  font: 14px/1.5 "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+}
+#workbench {
+  --card: var(--ui-card, #fff);
+  --head: var(--ui-head, #f7f9fc);
+  --line: var(--ui-line, #dce3ed);
+  --sub: var(--ui-muted, #586b85);
+  --accent: var(--ui-accent, #215bd1);
+  --brand: var(--ui-brand, #295fe1);
+  --tint: var(--ui-light, #eaf1ff);
+  --error: #b43a32;
+  --gap: var(--ecs-gap, 8px);
+  --gutter: var(--ecs-gutter, 24px);
+  --control: var(--ecs-control, 34px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 4px var(--gutter) 20px;
+  font-variant-numeric: tabular-nums;
+}
+[data-site-theme=dark] #workbench { --error: #ffa295 }
+#workbench, #workbench * { box-sizing: border-box }
+#workbench [hidden] { display: none !important }
+#workbench :is(h1, h2, p) { margin: 0 }
+#workbench h1 { font-size: 22px; letter-spacing: -.4px }
+#workbench h2 { font-size: 16px }
+#workbench :is(p, small, footer, #details, #path) { color: var(--sub); font-size: 13px }
+#workbench :is(a, .text) { font-size: 13px; text-decoration: none; color: var(--accent) }
+#workbench :is(a, .text):hover { text-decoration: underline; text-underline-offset: 3px }
+#workbench :where(input:not([type=checkbox]), button, select) {
+  font: inherit;
+  color: inherit;
+  min-width: 0;
+  height: var(--control);
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  padding: 0 11px;
+}
+#workbench :is(button, select, input[type=checkbox], label:has(input[type=checkbox])) { cursor: pointer }
+#workbench button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+#workbench :is(button, select):enabled:hover { border-color: var(--accent); color: var(--accent) }
+#workbench :is(button, input, select):disabled { opacity: .52; cursor: not-allowed }
+#workbench :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px }
+#workbench input[type=checkbox] { margin: 0; width: 16px; height: 16px; flex: none; accent-color: var(--brand) }
+#workbench .primary { background: var(--brand); border-color: var(--brand); color: white; font-weight: 600 }
+#workbench .primary:enabled:hover { filter: brightness(1.08); color: white }
+#workbench .accent, #workbench [aria-current=true] {
+  background: var(--tint);
+  color: var(--accent);
+  border-color: transparent;
+  font-weight: 600;
+}
+#workbench :is(.text, .icon, .file, .name, .preview) { border-color: transparent; background: transparent; padding: 0 }
+#workbench :is(.text, .icon, .name):hover { border-color: transparent }
+#workbench .icon { width: 28px; height: 28px; font-size: 20px; color: var(--sub); flex: none }
+#workbench .icon:hover { background: var(--head) }
+#workbench svg { width: 17px; height: 17px; stroke: currentColor; stroke-width: 1.8; fill: none; stroke-linejoin: round; stroke-linecap: round }
+#workbench .group, #workbench .bar, #workbench label { display: flex; flex-wrap: wrap; align-items: center; gap: var(--gap) }
+#workbench .bar { gap: 12px 24px; padding-block: 7px }
+#workbench .heading { gap: 16px }
+#workbench .output { margin-inline-start: auto; gap: 12px }
+#workbench .output label, #workbench .by-number > label { color: var(--sub); font-size: 13px }
+#workbench .output :is(select,input) { color: var(--ui-ink,#162539); font-size: 14px }
+#workbench #format { width: 82px }
+#workbench #pltWidth { width: 76px }
+#workbench #download { min-width: 124px }
+#workbench #notice { display: flex; align-items: center; gap: 10px; justify-content: space-between; background: var(--card); padding: 6px 12px; border-radius: 10px; color: var(--accent); overflow-wrap: anywhere }
+#workbench :is(#notice.error,.error) { color: var(--error) }
+#workbench main { display: grid; grid-template-columns: clamp(214px, 19%, 310px) minmax(0, 1fr); gap: 16px; min-height: 0; flex: 1 }
+#workbench :is(aside, section) { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; min-width: 0; min-height: 0 }
+#workbench aside { display: flex; flex-direction: column; gap: 12px }
+#workbench aside > * { flex: none }
+#workbench :is(aside, .sheet) > .group { justify-content: space-between }
+#workbench #reset { height: auto; font-size: 13px; color: var(--sub) }
+#workbench #fileCount { font-size: 14px; color: var(--sub); font-weight: 500 }
+.query { position: relative }
+#workbench .query svg { position: absolute; top: calc(50% - 8px); left: 10px; color: var(--sub) }
+#workbench #search { padding-left: 32px; width: 100% }
+#workbench #files { flex: 0 1 auto; overflow: auto; padding: 3px; margin: -5px -3px -3px; scrollbar-width: thin }
+#workbench #overview { justify-content: space-between; padding-inline: 9px }
+#workbench .file-entry { display: flex; align-items: center; gap: 4px; border-radius: 9px; padding: 0 3px 0 9px; margin-bottom: 3px }
+#workbench .file-entry:not([aria-current=true]):hover { background: var(--head) }
+#workbench .file { flex: 1; display: flex; justify-content: space-between; height: 37px; border: none; color: inherit }
+#workbench :is(.file span,.name span,.ellipsis) { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; min-width: 0 }
+#workbench .file small { flex: none }
+#workbench :is(.selected, #total) { color: var(--accent) }
+#workbench #fileHint { text-align: center; margin-block: 12px }
+#workbench section { display: grid; grid-template-rows: minmax(0, 1fr) }
+#workbench #empty { display: grid }
+#workbench #dropzone {
+  height: 100%; min-height: 310px; width: 100%; padding: 20px;
+  flex-direction: column; gap: 8px; white-space: normal;
+  background: var(--head); border: 1.5px dashed color-mix(in srgb, var(--sub) 50%, var(--card));
+  border-radius: 12px;
+}
+#workbench #dropzone svg { color: var(--accent); width: 100px; height: 80px; margin-bottom: 8px }
+#workbench #dropzone strong { font-size: 17px }
+#workbench #dropzone span { font-size: 13px; color: var(--sub) }
+#workbench #dropzone:hover { border-color: var(--accent); background: color-mix(in srgb,var(--tint) 60%,var(--card)) }
+#workbench.dragging section { outline: 3px dashed var(--accent); outline-offset: -6px }
+#workbench #panel { display: flex; flex-direction: column; min-height: 0; min-width: 0; gap: 12px }
+#workbench .summary { gap: 12px }
+#workbench #total { margin-inline-start: auto; font-size: 14px }
+#workbench #batch { gap: 8px 16px }
+#workbench #numbers { width: 120px }
+#workbench .all-buttons { margin-inline-start: auto }
+#workbench .matrix { overflow: auto; border: 1px solid var(--line); border-radius: 10px; flex: 1; min-height: 0; scrollbar-width: thin }
+#workbench table { width: 100%; border-spacing: 0; table-layout: fixed; text-align: left }
+#workbench :is(th,td) { padding: 9px; border-bottom: 1px solid var(--line); background: var(--card); vertical-align: middle }
+#workbench th { position: sticky; top: 0; z-index: 2; height: 40px; background: var(--head); color: var(--sub); font-size: 13px; font-weight: 600 }
+#workbench :is(th,td):first-child { position: sticky; left: 0; width: var(--source-width); border-right: 1px solid var(--line); z-index: 1; padding-left: 12px }
+#workbench th:first-child { z-index: 3 }
+#workbench th label { justify-content: center; flex-wrap: nowrap }
+#workbench th:first-child label { justify-content: start }
+#workbench tbody tr { cursor: pointer }
+#workbench tbody tr:hover td { background: var(--head) }
+#workbench tbody tr:focus-visible { outline-offset: -3px }
+#workbench .source { display: flex; gap: 9px; align-items: center }
+#workbench .name { display: grid; justify-items: start; text-align: left; gap: 4px; height: auto; flex: 1; grid-template-columns: minmax(0,1fr) }
+#workbench .name span { max-width: 100%; font-weight: 600 }
+#workbench .name small { color: var(--accent) }
+#workbench .board { position: relative; margin: auto; max-width: 320px }
+#workbench .preview {
+  width: 100%; height: auto; padding: 5px 4px 6px; border-radius: 9px;
+  display: flex; flex-direction: column; gap: 5px; border: 1px solid var(--line); cursor: pointer;
+}
+#workbench .preview:hover { border-color: var(--accent) }
+#workbench .board:has(:checked) .preview { border-color: var(--accent); background: var(--tint) }
+#workbench .preview input { position: absolute; top: 8px; left: 8px }
+#workbench .thumb { display: grid; place-items: center; width: 100%; height: 98px; background: #fff; border-radius: 6px; color: #586b85; font-size: 12px }
+#workbench .thumb img { display: block; height: 98px; width: 100%; object-fit: contain }
+#workbench .preview small { font-size: 12px; text-align: center; line-height: 16px }
+#workbench .missing { text-align: center; color: var(--sub) }
+#workbench #noResults { text-align: center; padding: 40px }
+#workbench footer { justify-content: space-between }
+#workbench nav { font-size: 13px }
+#workbench nav button { height: 30px; padding-inline: 9px }
+#workbench dialog {
+  position: fixed; inset: 0 0 0 auto; margin: 0;
+  width: min(486px, 94vw); height: 100dvh; max-height: none; max-width: none;
+  border: 0; padding: 0; color: inherit; background: var(--card); box-shadow: var(--ui-shadow);
+}
+#workbench dialog::backdrop { background: rgb(9 19 36 / .38) }
+#workbench .sheet { height: 100%; padding: 20px; display: flex; flex-direction: column; gap: 12px }
+#workbench #fileTitle { overflow-wrap: anywhere; flex: 1; min-width: 0 }
+#workbench #path { overflow-wrap: anywhere }
+#workbench #editor { overflow-y: auto; min-height: 0; padding: 3px 6px 3px 3px; margin: -3px }
+#workbench #editor article { padding-block: 12px; border-top: 1px solid var(--line); display: grid; gap: 9px }
+#workbench #editor .thumb { height: 182px; cursor: pointer }
+#workbench #editor img { height: 180px; cursor: pointer; border-radius: 6px }
+#workbench #editor .thumb { border: 1px solid var(--line); width: 100% }
+#workbench #editor input[type=text] { flex: 1; min-width: 90px }
+#workbench #editor small { margin-left: auto }
+@media (min-width: 901px) and (min-height: 600px) {
+  body { height: 100dvh; display: flex; flex-direction: column }
+  #workbench { flex: 1; min-height: 0 }
+  #workbench main { grid-template-rows: minmax(0, 1fr) }
+}
+@media (max-width: 900px), (max-height: 599px) {
+  #workbench #files { max-height: 180px }
+  #workbench .matrix { flex: auto; max-height: 70dvh; min-height: 130px }
+  #workbench .output { margin-inline-start: 0 }
+}
+#workbench #directoryToggle { display: none }
+@media (max-width: 900px) {
+  #workbench main { grid-template-columns: minmax(0, 1fr); gap: 12px }
+  #workbench #files { max-height: 115px }
+  #workbench #fileHint { display: none }
+  #workbench aside:has(#overview[hidden]) { display: none }
+  #workbench #directoryToggle { display: inline-flex; height: auto; margin-inline-start: auto }
+  #workbench aside:has(#directoryToggle[aria-expanded=false]) :is(#files,#overview,#reset) { display: none }
+}
+@media (max-width: 700px) {
+  #workbench { --gutter: 16px }
+  #workbench :is(aside,section) { padding: 12px }
+  #workbench .bar { gap: 10px }
+  #workbench .heading { width: 100%; justify-content: space-between; gap: 6px }
+  #workbench h1 { font-size: 19px }
+  #workbench .output { gap: 8px }
+  #workbench #files { max-height: 84px }
+  #workbench #batch { gap: 8px }
+  #workbench .by-number { order: 1; flex: 1 0 100%; gap: 5px }
+  #workbench #numbers { flex: 1; width: 70px }
+  #workbench #total { margin: 0 }
+  #workbench .summary { gap: 5px 10px }
+  #workbench #dropzone { min-height: 250px }
+  #workbench :is(td,th) { padding: 6px }
+  #workbench :is(th,td):first-child { padding-left: 7px }
+  #workbench .source { gap: 6px }
+  #workbench .preview small { font-size: 11px; letter-spacing: -.25px }
+  #workbench #scope { font-size: 12px }
+  #workbench .sheet { padding: 14px }
+}
+
+#workbench .file-actions { display: grid; min-width: 0; flex: 1; gap: 5px; justify-items: start }
+#workbench .file-actions .name { width: 100% }
+#workbench .quick { font-size: 13px; height: 24px }
+#workbench .grip {
+  display: flex; align-items: center; gap: 5px;
+  position: absolute; right: 6px; top: 6px;
+  background: var(--head); color: var(--sub);
+  border: 1px solid var(--line); border-radius: 6px;
+  padding: 0 6px; min-height: 24px; font-size: 12px; font-weight: 600;
+  cursor: grab; touch-action: none; user-select: none;
+}
+#workbench .grip::after {
+  content: ''; width: 10px; height: 15px;
+  background: radial-gradient(circle, currentColor 1.2px, transparent 1.5px) 0 0 / 5px 5px;
+}
+#workbench .grip:hover, #workbench .grip:focus { color: var(--accent); border-color: var(--accent) }
+#workbench .board .thumb, #workbench #editor .thumb { user-select: none; cursor: grab }
+#workbench .thumb img { -webkit-user-drag: none }
+#workbench .moving { opacity: .5; cursor: grabbing }
+#workbench .destination { outline: 2px dashed var(--accent); outline-offset: 2px; border-radius: 8px }
+#workbench .sort-actions { border-top: 1px solid var(--line); padding-top: 8px; font-size: 13px; color: var(--sub) }
+#workbench #editor article { position: relative }
+#workbench #editor .grip { top: 44px; right: 6px }
+#workbench #editor .fields > label:first-child { flex: 1 }
+#workbench #editor input[type=number] { width: 65px; padding-inline: 7px }
+#workbench #downloadFile { flex: none }
+@media (pointer: coarse) {
+  #workbench .grip { min-width: 32px; min-height: 32px; justify-content: center }
+}

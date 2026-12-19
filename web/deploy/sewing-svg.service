@@ -1,0 +1,21 @@
+[Unit]
+Description=Sewing SVG optimizer
+After=network.target
+
+[Service]
+DynamicUser=yes
+WorkingDirectory=/opt/ai-artboards/sewing-current
+Environment=PYTHONUTF8=1
+Environment=PYTHONPATH=/opt/ai-artboards/sewing-current/vendor
+ExecStart=/opt/ai-artboards/venv/bin/waitress-serve --listen=127.0.0.1:8786 --threads=2 --max-request-body-size=62914560 sewing:app
+Restart=on-failure
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+MemoryMax=480M
+TasksMax=32
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

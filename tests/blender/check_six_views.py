@@ -103,7 +103,7 @@ def check_gui():
     label.location = (-0.6, -1.2, 0.35)
     label.rotation_euler.x = 1.57079632679
     bpy.context.view_layer.objects.active = car
-    marker.select_set(True)  # Must be deselected only for perspective exports.
+    marker.select_set(False)
     car.select_set(True)
     bpy.ops.wm.save_as_mainfile(filepath=str(OUTPUT / 'check.blend'))
 
@@ -130,15 +130,16 @@ def check_gui():
 
     output = OUTPUT / exporter.OUTPUT_FOLDER / car.name
     pngs = list(output.glob('*.png'))
-    assert len(pngs) == 8, pngs
+    assert len(pngs) == 6, pngs
     root = ET.parse(output / f'{car.name}_EIGHT_VIEWS.svg').getroot()
     images = root.findall('.//{http://www.w3.org/2000/svg}image')
-    assert len(images) == 8
+    assert len(images) == 6
     groups = {g.attrib['id']: g for g in root.findall('.//{http://www.w3.org/2000/svg}g')
               if 'id' in g.attrib}
     def image_y(key):
         return float(groups[key].find('{http://www.w3.org/2000/svg}image').attrib['y'])
-    assert image_y('RIGHT_FRONT') > image_y('LEFT_FRONT')
+    assert set(groups) == {'LEFT', 'TOP', 'FRONT', 'REAR', 'RIGHT_FRONT', 'RIGHT_REAR'}
+    assert image_y('RIGHT_FRONT') > image_y('FRONT') > image_y('TOP')
     assert image_y('RIGHT_REAR') == image_y('RIGHT_FRONT')
     for image in images:
         assert image.attrib['{http://www.w3.org/1999/xlink}href'].startswith('data:image/png;base64,')
@@ -155,10 +156,11 @@ def check_gui():
     assert any(b > r + 0.15 for r, g, b, _ in rgba()), 'Blue body missing'
     bpy.data.images.remove(image)
 
-    # All six mesh views use orange selected wires without green outlines.
-    for key in ('FRONT', 'REAR', 'LEFT_FRONT', 'LEFT_REAR', 'RIGHT_FRONT', 'RIGHT_REAR'):
+    # All five wireframe views use orange selected wires without green outlines.
+    for key in ('TOP', 'FRONT', 'REAR', 'RIGHT_FRONT', 'RIGHT_REAR'):
         image = bpy.data.images.load(str(output / f'{car.name}_{key}.png'))
-        dimensions = (2200, 1800) if key in {'FRONT', 'REAR'} else (4000, 2600)
+        dimensions = {'TOP': (4200, 2200), 'FRONT': (2200, 1800),
+                      'REAR': (2200, 1800)}.get(key, (4000, 2600))
         expected = tuple(round(mm * exporter.RASTER_PX_PER_MM) for mm in dimensions)
         assert tuple(image.size) == expected, tuple(image.size)
         pixels = array('f', [0.0]) * len(image.pixels)
@@ -182,16 +184,14 @@ def check_gui():
         nonlocal encode_count
         encode_count += 1
         camera = bpy.context.scene.camera
-        if encode_count in (5, 6):
-            assert camera.location.z > 0 and camera.location.y < 0
-        if encode_count == 7:
+        if encode_count == 5:
             assert camera.location.z < 0 and camera.location.y > 0
             assert space.shading.type == 'WIREFRAME'
             assert space.shading.wireframe_color_type == 'THEME'
             assert space.shading.background_type == 'THEME'
             assert not space.shading.show_xray_wireframe
             assert abs(space.shading.xray_alpha_wireframe - 1.0) < 1e-6
-            assert tuple(bpy.context.preferences.themes[0].view_3d.wire) == before[-2]
+            assert tuple(bpy.context.preferences.themes[0].view_3d.wire) != before[-2]
             assert not space.shading.show_object_outline
             assert bpy.context.preferences.system.viewport_aa == '32'
             assert bpy.context.scene.display.render_aa == '32'

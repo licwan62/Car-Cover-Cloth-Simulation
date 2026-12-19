@@ -43,13 +43,13 @@ spans = {}
 for frame in range(1, 16):
     scene.frame_set(frame)
     spans[frame] = (span(front), span(rear))
-    if frame <= 10:
+    if frame <= 7:
         assert abs(cloth.settings.shrink_max) < 1e-7
-    if frame >= 13:
-        assert abs(cloth.settings.shrink_max - 0.20) < 1e-6
-assert all(abs(a - b) < 1e-4 for a, b in zip(spans[10], spans[1])), spans
-assert spans[15][0] < spans[10][0] - 0.001, spans
-assert spans[15][1] < spans[10][1] - 0.001, spans
+    if frame >= 12:
+        assert abs(cloth.settings.shrink_max - 0.32) < 1e-6
+assert all(abs(a - b) < 1e-4 for a, b in zip(spans[7], spans[1])), spans
+assert spans[15][0] < spans[7][0] - 0.001, spans
+assert spans[15][1] < spans[7][1] - 0.001, spans
 assert abs(spans[15][1] - spans[15][0]) < 0.02, spans
 # Disabled cleanup is idempotent and clears only generated data.
 configure.__globals__['ENABLE_HEM_SHRINK'] = False

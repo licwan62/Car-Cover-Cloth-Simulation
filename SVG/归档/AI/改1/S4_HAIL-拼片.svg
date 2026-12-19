@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg id="Panels" xmlns="http://www.w3.org/2000/svg" width="10000mm" height="7070mm" viewBox="0 0 2834.65 2004.09">
+  <g>
+    <path id="lower-white" d="M757.69,1686.83c0-102.1,27.54-167.87,56.03-192.76h1107.87c37.79,14.82,126.73,11.5,193.27,18.48,66.54,6.98,116.85,45,116.85,88.96s0,46.59,0,85.32H757.69Z" fill="#fff" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+    <path id="lower-grey" d="M813.87,1494.08c22.17-22.21,242.71-132.3,302.27-135.53,20.54-.54,10.36-.54,24.74-.54h463.75c30.81,0,75.99,16.67,115.01,33.88,41.08,15.06,169.77,87.85,202.1,102.18H813.87Z" fill="#c8c9c9" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+  </g>
+  <g>
+    <path id="lower-white-2" data-name="lower-white" d="M757.69,317.26c0,102.1,27.54,167.87,56.03,192.76h1107.87c37.79-14.82,126.73-11.5,193.27-18.48,66.54-6.98,116.85-45,116.85-88.96v-85.32H757.69Z" fill="#fff" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+    <path id="lower-grey-2" data-name="lower-grey" d="M813.87,510.02c22.17,22.21,242.71,132.3,302.27,135.53,20.54.54,10.36.54,24.74.54h463.75c30.81,0,75.99-16.67,115.01-33.88,41.08-15.06,169.77-87.85,202.1-102.18H813.87Z" fill="#c8c9c9" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+  </g>
+  <g>
+    <path id="center" d="M677.37,800.79h1592.93v402.52H677.37v-402.52Z" fill="#c8c9c9" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+    <path id="strip-upper" d="M1703.37,800.47c52.96-22.45,246.8-51.02,283.46-51.02h283.46v51.02h-566.93Z" fill="#c8c9c9" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+    <path id="strip-upper-2" data-name="strip-upper" d="M1703.37,1203.63c52.96,22.45,246.8,51.02,283.46,51.02h283.46v-51.02h-566.93Z" fill="#c8c9c9" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+  </g>
+  <path id="right-end" d="M2352.06,749.44h121.89v504.57h-121.89v-504.57Z" fill="#fff" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+  <path d="M609.92,1203.31l-71.55,37.07c-19.14,9.19-40.1,13.96-61.33,13.96h-59.87v-504.57h59.87c21.23,0,42.19,4.77,61.33,13.96l71.55,37.07v402.52Z" fill="#fff" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+</svg>

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg id="Panels" xmlns="http://www.w3.org/2000/svg" width="10000mm" height="7070mm" viewBox="0 0 2834.65 2004.09">
+  <path id="lower-white" d="M786.72,1680.25c0-101.35,27.54-168.05,56.03-192.76h1065.35c37.79,14.71,112.55,11.41,179.1,18.35,66.54,6.93,116.85,46.35,116.85,89.99v84.42H786.72Z" fill="#fff" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+  <path id="lower-grey" d="M843.25,1487.49c22.17-23.18,242.71-132.13,302.27-135.5,20.54-.56,10.36-.56,24.74-.56h421.23c30.81,0,75.99,17.4,115.01,35.35,41.08,15.71,169.77,85.75,202.1,100.71H843.25Z" fill="#c8c9c9" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+  <path id="lower-white-2" data-name="lower-white" d="M786.72,323.85c0,101.35,27.54,168.05,56.03,192.76h1065.35c37.79-14.71,112.55-11.41,179.1-18.35,66.54-6.93,116.85-46.35,116.85-89.99v-84.42H786.72Z" fill="#fff" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+  <path id="lower-grey-2" data-name="lower-grey" d="M843.25,516.6c22.17,23.18,242.71,132.13,302.27,135.5,20.54.56,10.36.56,24.74.56h421.23c30.81,0,75.99-17.4,115.01-35.35,41.08-15.71,169.77-85.75,202.1-100.71H843.25Z" fill="#c8c9c9" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+  <path id="center" d="M778.25,785.7h1428.08v411.02H778.25v-411.02Z" fill="#c8c9c9" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+  <path id="strip-upper" d="M1639.4,1196.72c52.96,21.46,246.8,49.61,283.46,49.61h283.46v-49.61h-566.93Z" fill="#c8c9c9" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+  <path id="strip-upper-2" data-name="strip-upper" d="M1639.4,785.82c52.96-21.46,246.8-49.61,283.46-49.61h283.46v49.61h-566.93Z" fill="#c8c9c9" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+  <path id="right-end" d="M2276.99,739.6h122.17v510.24h-122.17v-510.24Z" fill="#fff" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+  <path d="M628.24,1200.98l-75.02,31.47c-18.59,9.14-38.95,18.13-59.58,18.13h-58.16v-510.24h58.16c20.62,0,40.99,9,59.58,18.13l75.02,31.47v411.03Z" fill="#fff" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+</svg>

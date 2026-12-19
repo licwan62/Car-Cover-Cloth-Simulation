@@ -61,7 +61,11 @@ class ProjectConfigTests(unittest.TestCase):
         }
         self.assertEqual(imported_modules, {"bpy", "re", "heapq", "math"})
         self.assertNotIn("project_config", source)
-        self.assertNotIn(".keyframe_insert(", source)
+        # Firm panels key the upper bending limit before the stiffness driver.
+        # All other settings, including hem pull, must remain driver-based.
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and getattr(node.func, "attr", "") == "keyframe_insert":
+                self.assertEqual(ast.literal_eval(node.args[0]), "bending_stiffness_max")
         self.assertIn("bpy.app.handlers.frame_change_pre", source)
         self.assertIn('field.type = "WIND"', source)
         self.assertIn("animate_field_strength(", source)
@@ -88,10 +92,13 @@ class ProjectConfigTests(unittest.TestCase):
                 except (ValueError, TypeError):
                     pass
 
-        self.assertEqual(constants["PRESET_NAME"], "CarCover_Simplified_15F_V32")
+        self.assertEqual(constants["PRESET_NAME"], "CarCover_15F_V35_SoftRoof")
+        self.assertTrue(0 < constants["ROOF_CONTACT_WEIGHT"] < 1)
+        self.assertEqual(constants["ROOF_FRONT_PULL_MM"], 35.0)
+        self.assertLess(constants["ROOF_SETTLE_FRAMES"], constants["ROOF_PIN_HOLD_END"])
         self.assertEqual(constants["SIMULATION_END_OFFSET"], 14)
         self.assertTrue(constants["ENABLE_ROOF_PIN_DURING_SIMULATION"])
-        self.assertFalse(constants["ENABLE_HEM_LEVEL_FEEDBACK"])
+        self.assertTrue(constants["ENABLE_HEM_LEVEL_FEEDBACK"])
         self.assertFalse(constants["ENABLE_HEM_DRAG"])
         self.assertTrue(constants["ENABLE_HEM_SHRINK"])
         self.assertTrue(constants["ENABLE_POST_CLOTH_SEAM_WELD"])

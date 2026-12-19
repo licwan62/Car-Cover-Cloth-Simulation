@@ -24,6 +24,7 @@ MAX_SOURCE_TRIANGLES = 8000000
 SMOOTH_ITERATIONS = 2
 SMOOTH_FACTOR = 0.15
 COLLISION_THICKNESS_MM = 1.0
+SURFACE_CLEARANCE_MM = 6.0
 GENERATED_TAG = "car_cover_generated_collision_proxy"
 SUFFIX = " Exterior Collision"
 COLLECTION_NAME = "CC Collision"
@@ -105,7 +106,7 @@ def nearest_hit(trees, origin, direction, distance):
     return None if nearest is None else nearest[1]
 
 
-def sample_envelope(trees, low, high, voxel):
+def sample_envelope(trees, low, high, voxel, samples=None):
     padding = GAP_CLOSE_CELLS + 3
     origin = low - Vector((padding * voxel,) * 3)
     shape = tuple(math.ceil((high[a] - low[a]) / voxel) + 2 * padding for a in range(3))
@@ -135,9 +136,106 @@ def sample_envelope(trees, low, high, voxel):
                 index[axis] = slice(begin, finish + 1)
                 index[transverse[0]], index[transverse[1]] = i, j
                 occupied[tuple(index)] = True
+                if samples is not None:
+                    for point, cell in zip(sorted((first, last), key=lambda p: p[axis]), (begin, finish)):
+                        index[axis] = cell
+                        samples.append((tuple(index), point))
     if not occupied.any():
         raise RuntimeError("Exterior sampling is empty; reduce VOXEL_SIZE_MM")
     return occupied, origin
+
+
+def remove_mirror_pair(grid, cell_mm):
+    """Clip one paired local bulge in the sampled envelope, never the source."""
+    # Work in (length, height, width), in either horizontal orientation.
+    length_axis = int(grid.shape[1] > grid.shape[0])
+    rows = grid.transpose(length_axis, 2, 1 - length_axis)
+    valid = rows.any(axis=2)
+    y, z = np.nonzero(valid)
+    length, height = np.ptp(y) + 1, np.ptp(z) + 1
+    width = np.ptp(np.nonzero(grid.any(axis=(length_axis, 2)))[0]) + 1
+    if length < 1.35 * width or cell_mm > 80:
+        return 0
+    # Inset from either side. A mirror must stick out beyond BOTH neighbouring
+    # sections of the door, on both sides, at several adjacent heights.
+    edges = np.stack((rows.argmax(2), rows[:, :, ::-1].argmax(2)), axis=2)
+    radius = math.ceil(240 / cell_mm)
+    if length <= 2 * radius:
+        return 0
+    mid = slice(radius, -radius)
+    before, after = edges[:-2*radius], edges[2*radius:]
+    depth = np.minimum(before, after) - edges[mid]
+    paired = valid[mid] & valid[:-2*radius] & valid[2*radius:]
+    paired &= depth.min(2) * cell_mm >= 80
+    paired &= depth.max(2) * cell_mm <= 480
+    paired &= (np.abs(before - after).max(2) * cell_mm <= 120)
+    paired &= (rows.shape[2] - edges[mid].sum(2)) >= width * 0.88
+    position = (np.arange(len(rows))[mid] - y.min()) / length
+    elevation = (np.arange(rows.shape[1]) - z.min()) / height
+    paired &= (position[:, None] > .15) & (position[:, None] < .85)
+    paired &= (elevation > .44) & (elevation < .89)
+    candidates = []
+    # Group adjacent hits before editing. Reject tall/wide features and
+    # ambiguous vehicles with multiple equally plausible pairs.
+    hits = set(zip(*np.nonzero(paired)))
+    while hits:
+        stack = [hits.pop()]
+        group = []
+        while stack:
+            i, j = stack.pop()
+            group.append((i, j))
+            for p in ((i-1, j), (i+1, j), (i, j-1), (i, j+1)):
+                if p in hits:
+                    hits.remove(p)
+                    stack.append(p)
+        a, b = np.array(group).T
+        if (80 <= (np.ptp(a)+1)*cell_mm <= 400 and
+                80 <= (np.ptp(b)+1)*cell_mm <= 440 and len(group) >= 4):
+            candidates.append((a + radius, b))
+    if len(candidates) != 1:
+        return 0
+    a, b = candidates[0]
+    # The paired hits locate the mirror, but its cap and stalk can be
+    # asymmetric or too narrow to pass the detection thresholds themselves.
+    lo, hi = a.min(), a.max()
+    margin = math.ceil(160 / cell_mm)
+
+    def trim_row(j):
+        # The windscreen can end inside the sampling window. Use the wider
+        # available body section at this height, never the empty padding.
+        # Exclude isolated trim or a thin pillar beyond the window.
+        refs = [i for i in (lo-radius, hi+radius)
+                if valid[i, j] and rows.shape[2] - edges[i, j].sum() >= width * .55]
+        if not refs:
+            return 0
+        limit = edges[refs, j].min(axis=0)
+        protrudes = valid[:, j] & (edges[:, j] < limit).any(axis=1)
+        if not protrudes[lo:hi+1].any():
+            return 0
+        start, stop = lo, hi
+        while start > lo-radius+1 and protrudes[start-1]:
+            start -= 1
+        while stop < hi+radius-1 and protrudes[stop+1]:
+            stop += 1
+        band = rows[start:stop+1, j]
+        left, right = limit
+        count = 0
+        for side in (band[:, :left], band[:, rows.shape[2]-right:]):
+            count += int(side.sum())
+            side[:] = False
+        return count
+
+    removed = sum(trim_row(j) for j in range(b.min(), b.max()+1))
+    for end, step in ((b.min(), -1), (b.max(), 1)):
+        for offset in range(1, margin+1):
+            j = end + step * offset
+            if not 0 <= j < rows.shape[1]:
+                break
+            count = trim_row(j)
+            if not count:
+                break
+            removed += count
+    return removed
 
 
 def close_gaps(grid, iterations):
@@ -227,14 +325,51 @@ def retain_exterior_and_validate(mesh):
     mesh.update()
 
 
-def main():
+def surface_gaps(mesh, samples):
+    """Signed distance at exterior ray hits. Negative means the shell cut inward."""
+    tree = BVHTree.FromPolygons([v.co for v in mesh.vertices],
+                                [p.vertices[:] for p in mesh.polygons])
+    for point in samples:
+        near, normal, face, distance = tree.find_nearest(point)
+        yield face, distance if (near - point).dot(normal) >= 0 else -distance
+
+
+def protect_surface(mesh, samples, clearance, voxel):
+    """Lift close patches on the regular remesh before decimation creates thin faces."""
+    lift = np.zeros(len(mesh.vertices))
+    for face, gap in surface_gaps(mesh, samples):
+        if -voxel <= gap < clearance:
+            # Leave a small reserve for decimation. Bound the correction near
+            # disconnected details so they cannot pull spikes out of the body.
+            delta = min(0.4 * voxel, clearance - gap + 0.05 * voxel)
+            for i in mesh.polygons[face].vertices:
+                lift[i] = max(lift[i], delta)
+    if not lift.any():
+        return
+    edges = np.empty(len(mesh.edges) * 2, dtype=np.int32)
+    mesh.edges.foreach_get("vertices", edges)
+    a, b = edges.reshape(-1, 2).T
+    for _ in range(3):
+        spread = lift * 0.65
+        np.maximum.at(lift, a, spread[b])
+        np.maximum.at(lift, b, spread[a])
+    coords = np.empty(len(lift) * 3, dtype=np.float32)
+    normals = np.empty_like(coords)
+    mesh.vertices.foreach_get("co", coords)
+    mesh.vertices.foreach_get("normal", normals)
+    coords.reshape(-1, 3)[:] += normals.reshape(-1, 3) * lift[:, None]
+    mesh.vertices.foreach_set("co", coords)
+    mesh.update()
+
+
+def main(ignore_mirrors=False, clearance_mm=SURFACE_CLEARANCE_MM):
     if bpy.context.mode != "OBJECT":
         raise RuntimeError("Switch to Object Mode and select the original vehicle meshes")
     if (not math.isfinite(VOXEL_SIZE_MM) or VOXEL_SIZE_MM <= 0
             or not isinstance(GAP_CLOSE_CELLS, int) or GAP_CLOSE_CELLS < 0
             or TARGET_TRIANGLES < 100 or MAX_GRID_CELLS < 1000
             or SMOOTH_ITERATIONS < 0 or not 0 <= SMOOTH_FACTOR <= 1
-            or COLLISION_THICKNESS_MM <= 0):
+            or not 0 <= clearance_mm <= 15 or COLLISION_THICKNESS_MM <= 0):
         raise ValueError("Invalid exterior collision settings")
     selected = list(bpy.context.selected_objects)
     active = bpy.context.view_layer.objects.active
@@ -248,8 +383,14 @@ def main():
     obj = None
     try:
         trees, low, high = source_trees(sources)
-        grid, origin = sample_envelope(trees, low, high, voxel)
+        hits = [] if clearance_mm else None
+        grid, origin = sample_envelope(trees, low, high, voxel, hits)
         del trees
+        removed = remove_mirror_pair(grid, VOXEL_SIZE_MM) if ignore_mirrors else 0
+        if ignore_mirrors:
+            log(f"Mirror filter removed {removed} cells")
+        samples = [point for cell, point in (hits or ()) if grid[cell]]
+        del hits
         log("Closing small gaps and extracting envelope boundary")
         grid = close_gaps(grid, GAP_CLOSE_CELLS)
         mesh = boundary_mesh(grid, origin, voxel)
@@ -267,6 +408,8 @@ def main():
         modifier.factor = SMOOTH_FACTOR
         modifier.iterations = SMOOTH_ITERATIONS
         apply(obj, modifier)
+        if samples:
+            protect_surface(obj.data, samples, clearance_mm / (1000 * scale), voxel)
         obj.data.calc_loop_triangles()
         count = len(obj.data.loop_triangles)
         if count > TARGET_TRIANGLES:
@@ -277,14 +420,30 @@ def main():
         retain_exterior_and_validate(obj.data)
         if any(not math.isfinite(c) for v in obj.data.vertices for c in v.co):
             raise RuntimeError("Non-finite output geometry")
+        obj["surface_clearance_mm"] = clearance_mm
+        if samples:
+            gaps = np.array([gap for _, gap in surface_gaps(obj.data, samples)]) * (1000 * scale)
+            obj["surface_samples"] = len(samples)
+            obj["surface_outside_samples"] = int(np.count_nonzero(gaps < -0.1))
+            log(f"After decimation: {obj['surface_outside_samples']}/{len(samples)} source samples outside shell")
         obj.modifiers.new("CC Exterior Collision", "COLLISION")
         obj.collision.thickness_outer = COLLISION_THICKNESS_MM / (1000.0 * scale)
         obj.collision.cloth_friction = 3.0
         obj.collision.use_culling = False
         obj.collision.use_normal = True
         obj[GENERATED_TAG] = True
+        # The envelope is baked in world coordinates. Preserve the source's
+        # longitudinal direction in shell space even if the shell is rotated.
+        corners = [basis.matrix_world @ Vector(p) for p in basis.bound_box]
+        axis = max((corners[i] - corners[0] for i in (4, 3, 1)),
+                   key=lambda v: v.x * v.x + v.y * v.y)
+        axis.z = 0
+        obj["cc_axis_local"] = tuple(obj.matrix_world.inverted_safe().to_3x3() @ axis.normalized())
+        obj["cc_source_vehicle"] = basis
         obj["exterior_method"] = "six_direction_first_hit_envelope"
         obj["voxel_size_mm"] = VOXEL_SIZE_MM
+        obj["ignore_mirrors"] = ignore_mirrors
+        obj["mirror_cells_removed"] = removed
         obj.hide_render = True
         obj.display_type = "WIRE"
         obj.show_in_front = True
@@ -292,7 +451,7 @@ def main():
         obj.data.calc_loop_triangles()
         log(f"Created {obj.name}: {len(obj.data.loop_triangles):,} triangles; closed manifold exterior")
         if any(any(m.type == "COLLISION" for m in o.modifiers) for o in sources):
-            log("Source Collision modifiers remain enabled: disable them before cloth simulation to use only this shell.")
+            log("Source Collision remains enabled. Use vehicle-only collision for this shell.")
         return obj
     except Exception:
         if obj is not None:
@@ -307,5 +466,45 @@ def main():
         raise
 
 
+class CC_OT_exterior_collision(bpy.types.Operator):
+    bl_idname = "cc.exterior_collision"
+    bl_label = "生成车身外包络碰撞体"
+    bl_options = {"UNDO"}
+
+    clearance_mm: bpy.props.FloatProperty(
+        name="局部防穿透间距（mm）", default=SURFACE_CLEARANCE_MM, min=0, max=15,
+        description="仅向外调整贴近车身的碰撞壳区域。0 关闭修正。实际间距受体素和减面影响",
+    )
+
+    ignore_mirrors: bpy.props.BoolProperty(
+        name="自动识别并忽略外后视镜", default=False, options={"SKIP_SAVE"},
+        description="仅过滤新碰撞体两侧成对的局部凸起，保留原车网格。车长方向应平行世界 X 或 Y 轴",
+    )
+
+    def invoke(self, context, event):
+        return context.window_manager.invoke_props_dialog(self, width=350)
+
+    def execute(self, context):
+        try:
+            proxy = main(self.ignore_mirrors, self.clearance_mm)
+        except Exception as error:
+            self.report({"ERROR"}, str(error))
+            return {"CANCELLED"}
+        outside = proxy.get("surface_outside_samples", 0)
+        if outside:
+            self.report({"WARNING"}, f"仍有 {outside} 个车身采样点超出碰撞壳，请检查局部细节")
+        if self.ignore_mirrors:
+            self.report({"INFO"}, "已过滤一对疑似外后视镜" if proxy["mirror_cells_removed"]
+                        else "未能明确识别一对外后视镜，已按原流程生成")
+        return {"FINISHED"}
+
+
 if __name__ == "__main__":
-    main()
+    if bpy.app.background:
+        main()
+    else:
+        previous = getattr(bpy.types, CC_OT_exterior_collision.__name__, None)
+        if previous:
+            bpy.utils.unregister_class(previous)
+        bpy.utils.register_class(CC_OT_exterior_collision)
+        bpy.ops.cc.exterior_collision("INVOKE_DEFAULT")

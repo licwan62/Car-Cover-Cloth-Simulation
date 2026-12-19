@@ -37,8 +37,17 @@ def load_blender_script(filename: str) -> ModuleType:
     if spec is None or spec.loader is None:
         raise ImportError(f"Cannot load Blender script: {path}")
     module = importlib.util.module_from_spec(spec)
+    code = compile(path.read_bytes(), str(path), "exec", dont_inherit=True)
+    previous = sys.modules.get(module_name)
     sys.modules[module_name] = module
-    spec.loader.exec_module(module)
+    try:
+        exec(code, vars(module))
+    except BaseException:
+        if previous is None:
+            del sys.modules[module_name]
+        else:
+            sys.modules[module_name] = previous
+        raise
     return module
 
 

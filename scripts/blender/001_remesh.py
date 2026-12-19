@@ -1,5 +1,6 @@
 import bpy
 import math
+import re
 from mathutils import Vector
 from mathutils import geometry
 
@@ -389,34 +390,19 @@ def resample_closed_boundary(poly, spacing):
     return cleaned
 
 
-def point_inside_polygon(p, poly):
-
-    inside = False
-    j = len(poly) - 1
-
-    for i in range(len(poly)):
-
-        pi = poly[i]
-        pj = poly[j]
-
-        intersects = (
-            ((pi.y > p.y) != (pj.y > p.y))
-            and
-            (
-                p.x <
-                (pj.x - pi.x)
-                * (p.y - pi.y)
-                / ((pj.y - pi.y) + 1e-30)
-                + pi.x
-            )
-        )
-
-        if intersects:
-            inside = not inside
-
-        j = i
-
-    return inside
+def boundary_row(boundary, y, clearance):
+    """Reuse ray crossings and possible clearance violations along a lattice row."""
+    crossings, nearby = [], []
+    # Match the single-precision y of the Vector candidates below.
+    y = Vector((0, y)).y
+    pad = clearance + 1e-6
+    for i, a in enumerate(boundary):
+        b = boundary[i - 1]
+        if (a.y > y) != (b.y > y):
+            crossings.append((b.x - a.x) * (y - a.y) / ((b.y - a.y) + 1e-30) + a.x)
+        if min(a.y, b.y) - pad <= y <= max(a.y, b.y) + pad:
+            nearby.append((min(a.x, b.x) - pad, max(a.x, b.x) + pad, b, a))
+    return crossings, nearby
 
 
 def point_segment_distance(p, a, b):
@@ -436,66 +422,73 @@ def point_segment_distance(p, a, b):
     return (p - nearest).length
 
 
-def distance_to_boundary(p, boundary):
-
-    minimum = 1e30
-
-    for i in range(len(boundary)):
-
-        a = boundary[i]
-        b = boundary[(i + 1) % len(boundary)]
-
-        d = point_segment_distance(p, a, b)
-
-        if d < minimum:
-            minimum = d
-
-    return minimum
-
-
-def has_boundary_clearance(p, boundary, clearance):
-    """Stop once an edge proves the candidate is too close to the boundary."""
-    return all(
-        point_segment_distance(p, a, boundary[(i + 1) % len(boundary)]) >= clearance
-        for i, a in enumerate(boundary)
-    )
-
-
 # ============================================================
 # MAIN
 # ============================================================
 
+def imported_panels():
+    """Resolve one imported SVG, including Blender's duplicate name suffixes."""
+    selected = set(bpy.context.selected_objects)
+    candidates = {}
+    for curve in bpy.context.visible_objects:
+        if curve.type != 'CURVE' or not curve.name.upper().startswith("PANEL_"):
+            continue
+        for collection in curve.users_collection:
+            if re.search(r"\.svg(?:\.\d+)?$", collection.name, re.I):
+                candidates.setdefault(collection, []).append(curve)
+    matches = [
+        (collection, panels) for collection, panels in candidates.items()
+        if not selected or any(o in selected and o.type == 'CURVE' for o in collection.objects)
+    ]
+    if len(matches) > 1:
+        raise RuntimeError("存在多个 SVG，请只选中目标 SVG 中的一个 PANEL 裁片。")
+    if not matches:
+        return None
+    collection, panels = matches[0]
+    if any(o.type == 'CURVE' and o.name.upper().startswith("PANEL_") and o not in panels
+           for o in collection.objects):
+        raise RuntimeError("请先显示该 SVG 集合中的所有 PANEL 裁片，避免生成不完整的网格。")
+    if any(not s.use_cyclic_u for panel in panels for s in panel.data.splines):
+        raise RuntimeError("SVG 中存在未闭合的 PANEL 裁片，请先修复边界。")
+    return collection, sorted(panels, key=lambda panel: panel.name)
+
+
+def svg_boundaries(panels):
+    # Read evaluated curves without joining or converting the source objects.
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    loops = []
+    for panel in panels:
+        evaluated = panel.evaluated_get(depsgraph)
+        mesh = evaluated.to_mesh()
+        try:
+            for loop in find_boundary_loops(mesh):
+                loops.append([evaluated.matrix_world @ mesh.vertices[i].co for i in loop])
+        finally:
+            evaluated.to_mesh_clear()
+    return loops
+
+
+svg_group = imported_panels() if bpy.context.mode == 'OBJECT' else None
 obj = bpy.context.active_object
 
-if obj is None:
+if not svg_group and (obj is None or not obj.select_get()):
     raise RuntimeError("请先选中一块车罩版片。")
 
-obj = ensure_active_mesh(obj)
-
-
-# Scale 检查
-sx, sy, sz = obj.scale
-
-if (
-    abs(sx - 1.0) > 1e-4
-    or abs(sy - 1.0) > 1e-4
-    or abs(sz - 1.0) > 1e-4
-):
-    raise RuntimeError(
-        "请先对版片执行：\n"
-        "Ctrl + A → Scale\n"
-        "确保 Scale = 1,1,1"
-    )
-
-
-mesh = obj.data
-
-boundary_index_loops = find_boundary_loops(mesh)
-
-boundary_3d_loops = [
-    [mesh.vertices[index].co.copy() for index in loop]
-    for loop in boundary_index_loops
-]
+if svg_group:
+    output_collection, panels = svg_group
+    source_name = re.sub(r"\.svg(?:\.\d+)?$", "", output_collection.name, flags=re.I) + "_PANELS"
+    boundary_3d_loops = svg_boundaries(panels)
+else:
+    obj = ensure_active_mesh(obj)
+    if any(abs(scale - 1.0) > 1e-4 for scale in obj.scale):
+        raise RuntimeError("请先对版片执行 Ctrl + A → Scale，确保 Scale = 1,1,1")
+    source_name = obj.name
+    output_collection = obj.users_collection[0]
+    mesh = obj.data
+    boundary_3d_loops = [
+        [mesh.vertices[index].co.copy() for index in loop]
+        for loop in find_boundary_loops(mesh)
+    ]
 
 all_boundary_3d = [
     point
@@ -634,6 +627,7 @@ for panel_boundary in boundary_loops:
 
     while y < max_y:
 
+        crossings, nearby = boundary_row(panel_boundary, y, clearance)
         offset = 0.5 * dx if row % 2 else 0.0
         x = min_x + dx * 0.5 + offset
 
@@ -641,10 +635,11 @@ for panel_boundary in boundary_loops:
 
             p = Vector((x, y))
 
-            if point_inside_polygon(p, panel_boundary):
-
-                if has_boundary_clearance(p, panel_boundary, clearance):
-                    interior.append(p)
+            if sum(p.x < cut for cut in crossings) % 2 and all(
+                point_segment_distance(p, a, b) >= clearance
+                for lo, hi, a, b in nearby if lo <= p.x <= hi
+            ):
+                interior.append(p)
 
             x += dx
 
@@ -733,7 +728,7 @@ verts_3d = [
 
 
 new_mesh = bpy.data.meshes.new(
-    obj.name + "_CLOTH_MESH"
+    source_name + "_CLOTH_MESH"
 )
 
 new_mesh.from_pydata(
@@ -748,13 +743,14 @@ new_mesh.update()
 name_mm = int(round(TARGET_EDGE_MM))
 
 new_obj = bpy.data.objects.new(
-    f"{obj.name}_CLOTH_{name_mm}mm",
+    f"{source_name}_CLOTH_{name_mm}mm",
     new_mesh
 )
 
-obj.users_collection[0].objects.link(new_obj)
+output_collection.objects.link(new_obj)
 
-new_obj.matrix_world = obj.matrix_world.copy()
+if not svg_group:
+    new_obj.matrix_world = obj.matrix_world.copy()
 
 
 # ============================================================

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg id="Panels" xmlns="http://www.w3.org/2000/svg" width="10000mm" height="7070mm" viewBox="0 0 2834.65 2004.09">
+  <g>
+    <rect x="764.08" y="789.61" width="1473.25" height="411.02" fill="#c8c9c9" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+    <path d="M1613.71,789.61c59.42-21.83,311.34-49.61,352.48-49.61h271.14v49.61h-623.62Z" fill="#c8c9c9" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+    <path d="M1613.71,1200.63c59.42,21.83,311.34,49.61,352.48,49.61h271.14v-49.61h-623.62Z" fill="#c8c9c9" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+  </g>
+  <g>
+    <path d="M2306.66,1529.18c-24.42-16.53-82.55-23.36-111.15-30.57-43.7-11.02-121.45-40.69-170.53-60.49l-1133.86-.02c-8.34,19.54-21.51,52.58-21.51,82.2v240.95h1488.19v-155.91c0-28.78-37.02-66.61-51.15-76.17Z" fill="#fff" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+    <path d="M1093.54,1307.73c-42.02,0-73.71,5.53-94.99,14.86-38.84,17.02-88.08,78.73-107.42,115.52h1133.86c-75.81-26.24-210.41-96.68-292.77-123.07-16.25-5.21-32.02-7.31-58.03-7.31h-580.65Z" fill="#c8c9c9" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+  </g>
+  <g>
+    <path d="M2306.66,474.91c-24.42,16.53-82.55,23.36-111.15,30.57-43.7,11.02-121.45,40.69-170.53,60.49l-1133.86.02c-8.34-19.54-21.51-52.58-21.51-82.2v-240.95h1488.19v155.91c0,28.78-37.02,66.61-51.15,76.17Z" fill="#fff" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+    <path d="M1093.54,696.36c-42.02,0-73.71-5.53-94.99-14.86-38.84-17.02-88.08-78.73-107.42-115.52h1133.86c-75.81,26.24-210.41,96.68-292.77,123.07-16.25,5.21-32.02,7.31-58.03,7.31h-580.65Z" fill="#c8c9c9" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+  </g>
+  <g>
+    <rect x="2530.99" y="744.31" width="63.78" height="496.06" fill="#fff" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+    <path d="M2376.5,992.33c0-111.76,41.22-228.83,48.26-248.02h106.23v496.06h-106.23c-7.04-19.19-48.26-136.29-48.26-248.05Z" fill="#fff" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+  </g>
+  <g>
+    <rect x="239.88" y="761.26" width="63.78" height="467.72" fill="#fff" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+    <rect x="303.66" y="761.26" width="73.7" height="467.72" fill="#fff" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+    <path d="M451.06,1200.63v-411.02l67.68,8.46c30.35,3.79,61.06,3.79,91.41,0l67.68-8.46v411.02l-67.68-8.46c-30.35-3.79-61.06-3.79-91.41,0l-67.68,8.46Z" fill="#fff" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+    <path d="M451.06,1200.63c-8.55,2.28-41.29,18.84-55.5,23.99-4.4,1.59-15.34,4.11-18.2,4.36v-467.72c3.13.35,13.83,2.47,18.23,4.04,14.26,5.09,46.83,22.34,55.48,24.31v411.02Z" fill="#fff" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+  </g>
+</svg>

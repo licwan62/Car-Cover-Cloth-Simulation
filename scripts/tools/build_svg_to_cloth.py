@@ -15,7 +15,7 @@ import zlib
 
 BLENDER_SCRIPTS = Path(__file__).resolve().parents[1] / "blender"
 TARGET = BLENDER_SCRIPTS / "000_svg_to_cloth.py"
-DEPENDENCIES = ("001_remesh.py", "002_sew_from_svg.py", "003_cloth_setup.py")
+DEPENDENCIES = ("001_remesh.py", "002_sew_from_svg.py", "003_cloth_setup.py", "004_reconstructed_cloth.py")
 
 
 def encode(filepath):

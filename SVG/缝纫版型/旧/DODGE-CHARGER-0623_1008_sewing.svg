@@ -1,0 +1,20 @@
+<?xml version='1.0' encoding='utf-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" width="10000.02mm" height="7070.69mm" viewBox="0 0 2834.65 2004.29">
+  <g id="PANEL">
+    <path id="PANEL_LEFT" d="M2131.32,355.49 L671.59,355.49 L671.59,568.35 C671.59,609.02 714.88,658.18 755.23,665.98 C800.92,674.82 1043.35,738.17 1114.38,738.17 C1177.46,738.17 1402.23,738.17 1455.49,738.17 C1514.33,738.17 1673.55,671.19 1748.56,652.56 C1815.88,635.84 1955.35,633.95 2017.08,624.74 C2075.92,615.96 2131.44,584.4 2131.44,510.44 L2131.33,355.51 L2131.32,355.49 Z" fill="none" stroke="#39b54a" stroke-width="3" stroke-linecap="square" stroke-linejoin="round" />
+    <path id="PANEL_TOP" d="M2361.12,1214.75 L393.87,1214.75 L393.87,789.55 L2361.11,789.55 L2361.11,1214.75 L2361.12,1214.75 Z" fill="none" stroke="#39b54a" stroke-width="3" stroke-linecap="square" stroke-linejoin="round" />
+    <path id="PANEL_RIGHT" d="M2131.32,1666.15 L671.59,1666.15 L671.59,1453.29 C671.59,1412.62 714.88,1363.46 755.23,1355.66 C800.92,1346.82 1043.35,1283.47 1114.38,1283.47 C1177.46,1283.47 1402.23,1283.47 1455.49,1283.47 C1514.33,1283.47 1673.55,1350.45 1748.56,1369.08 C1815.88,1385.8 1955.35,1387.69 2017.08,1396.9 C2075.92,1405.68 2131.44,1437.24 2131.44,1511.2 L2131.33,1666.13 L2131.32,1666.15 Z" fill="none" stroke="#39b54a" stroke-width="3" stroke-linecap="square" stroke-linejoin="round" />
+  </g>
+  <g id="SEAM">
+    <path id="S001_LEFT" d="M671.59,355.49 L671.59,568.35 C671.59,609.02 714.88,658.18 755.23,665.98 C800.92,674.82 1043.35,738.17 1114.38,738.17 C1177.46,738.17 1402.23,738.17 1455.49,738.17 C1514.33,738.17 1673.55,671.19 1748.56,652.56 C1815.88,635.84 1955.35,633.95 2017.08,624.74 C2075.92,615.96 2131.44,584.4 2131.44,510.44 L2131.33,355.51 L2131.32,355.49" fill="none" stroke="#c1272d" stroke-width="3" stroke-linecap="square" stroke-linejoin="round" />
+    <path id="S002_RIGHT" d="M671.59,1666.15 L671.59,1453.29 C671.59,1412.62 714.88,1363.46 755.23,1355.66 C800.92,1346.82 1043.35,1283.47 1114.38,1283.47 C1177.46,1283.47 1402.23,1283.47 1455.49,1283.47 C1514.33,1283.47 1673.55,1350.45 1748.56,1369.08 C1815.88,1385.8 1955.35,1387.69 2017.08,1396.9 C2075.92,1405.68 2131.44,1437.24 2131.44,1511.2 L2131.33,1666.13 L2131.32,1666.15" fill="none" stroke="#c1272d" stroke-width="3" stroke-linecap="square" stroke-linejoin="round" />
+    <path id="S001_TOP" d="M393.87,789.55 L2361.11,789.55" fill="none" stroke="#c1272d" stroke-width="3" stroke-linecap="square" stroke-linejoin="round" />
+    <path id="S002_TOP" d="M393.87,1214.75 L2361.12,1214.75 L2361.11,1214.75" fill="none" stroke="#c1272d" stroke-width="3" stroke-linecap="square" stroke-linejoin="round" />
+  </g>
+  <g id="HEM">
+    <path id="HEM_LEFT" d="M2131.32,355.49 L671.59,355.49" fill="none" stroke="blue" stroke-width="3" stroke-linecap="square" stroke-linejoin="round" />
+    <path id="HEM_RIGHT" d="M2131.32,1666.15 L671.59,1666.15" fill="none" stroke="blue" stroke-width="3" stroke-linecap="square" stroke-linejoin="round" />
+    <path id="HEM_TOP_REAR" d="M393.87,1214.75 L393.87,789.55" fill="none" stroke="blue" stroke-width="3" stroke-linecap="square" stroke-linejoin="round" />
+    <path id="HEM_TOP_FRONT" d="M2361.11,789.55 L2361.11,1214.75" fill="none" stroke="blue" stroke-width="3" stroke-linecap="square" stroke-linejoin="round" />
+  </g>
+</svg>

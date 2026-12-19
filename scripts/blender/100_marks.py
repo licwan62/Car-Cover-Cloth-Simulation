@@ -119,9 +119,13 @@ MARK_COLORS_PROPERTY = "cc_mark_colors"
 MARK_SHAPES_PROPERTY = "cc_mark_shapes"
 MARK_SHAPE_RECT = "rect"
 MARK_SHAPE_HALF_ELLIPSE = "half_ellipse"
+# Rounded buckle outline with straight legs extending 2/3 radius to the hem.
+MARK_SHAPE_BUCKLE = "buckle"
+BUCKLE_INNER_RADIUS = 0.84
+BUCKLE_BOTTOM = -2.0 / 3.0
 # Solid-image texels from the centre to the edge of the mark box: a rect needs
 # only 2x2 texels for exact edges, a curve needs more to look smooth.
-MARK_SOLID_HALF_TEXELS = {MARK_SHAPE_RECT: 1, MARK_SHAPE_HALF_ELLIPSE: 16}
+MARK_SOLID_HALF_TEXELS = {MARK_SHAPE_RECT: 1, MARK_SHAPE_HALF_ELLIPSE: 16, MARK_SHAPE_BUCKLE: 24}
 MARK_OVERLAY_BASE_PROPERTY = "cc_marker_base_material"
 MARK_OVERLAY_KIND_PROPERTY = "cc_marker_kind"
 MARK_SOLID_UV_LAYER = "cc_mark_uv"
@@ -192,6 +196,8 @@ def mark_inside(u, v, shape):
     """Python twin of the shader test for one normalized point."""
     if shape == MARK_SHAPE_HALF_ELLIPSE:
         return v > -1.0 and u * u + ((v + 1.0) * 0.5) ** 2 < 1.0
+    if shape == MARK_SHAPE_BUCKLE:
+        return v >= BUCKLE_BOTTOM and BUCKLE_INNER_RADIUS ** 2 < u*u + max(v, 0.0)**2 < 1.0
     return max(abs(u), abs(v)) < 1.0
 
 
@@ -277,8 +283,19 @@ def mark_show_solid_texture(context):
             area.spaces.active.shading.color_type = "TEXTURE"
 
 
+def mark_vehicle_frame(obj):
+    """Map vehicle-aligned coordinates back to world space for text labels."""
+    from mathutils import Matrix
+    if "cc_longitudinal" not in obj:
+        return Matrix.Identity(4)
+    axis = obj.matrix_world.to_3x3() @ Vector(obj["cc_longitudinal"])
+    axis.z = 0
+    axis.normalize()
+    return Matrix(((axis.y, axis.x, 0), (-axis.x, axis.y, 0), (0, 0, 1))).to_4x4()
+
+
 def mark_evaluated_vertices(obj):
-    """World positions of the base-mesh vertices at the current frame.
+    """Base vertices in vehicle axes, falling back to the original world axes.
 
     Modifiers after Cloth (the post-Cloth seam Weld, display Subdivision, ...)
     can change the evaluated topology at frame n. They are switched off only
@@ -305,7 +322,7 @@ def mark_evaluated_vertices(obj):
                     len(mesh.vertices) == len(obj.data.vertices)
                     and len(mesh.polygons) == len(obj.data.polygons)
                 ):
-                    matrix = evaluated.matrix_world
+                    matrix = mark_vehicle_frame(obj).transposed() @ evaluated.matrix_world
                     return [matrix @ vertex.co for vertex in mesh.vertices]
             finally:
                 evaluated.to_mesh_clear()
@@ -416,6 +433,19 @@ def _mark_mask_factor(nodes, links, attribute_name, shape, x, y):
         within = _mark_math(nodes, links, "LESS_THAN", (radius, 1.0), (x + 720, y))
         above = _mark_math(nodes, links, "GREATER_THAN", (v, -1.0), (x + 720, y - 160))
         return _mark_math(nodes, links, "MULTIPLY", (within, above), (x + 900, y))
+    if shape == MARK_SHAPE_BUCKLE:
+        def math_node(op, a, b, dx, dy=0):
+            return _mark_math(nodes, links, op, (a, b), (x + dx, y - dy))
+
+        rise = math_node("MAXIMUM", v, 0.0, 360, 160)
+        uu = math_node("MULTIPLY", u, u, 360)
+        vv = math_node("MULTIPLY", rise, rise, 540, 160)
+        squared = math_node("ADD", uu, vv, 540)
+        outer = math_node("LESS_THAN", squared, 1.0, 720)
+        inner = math_node("GREATER_THAN", squared, BUCKLE_INNER_RADIUS ** 2, 720, 160)
+        above = math_node("GREATER_THAN", v, BUCKLE_BOTTOM, 720, 320)
+        ring = math_node("MULTIPLY", outer, inner, 900)
+        return math_node("MULTIPLY", ring, above, 1080)
     absolute_u = _mark_math(nodes, links, "ABSOLUTE", (u,), (x + 360, y))
     absolute_v = _mark_math(nodes, links, "ABSOLUTE", (v,), (x + 360, y - 160))
     largest = _mark_math(nodes, links, "MAXIMUM", (absolute_u, absolute_v), (x + 540, y))
@@ -1028,7 +1058,7 @@ def _add_mirror_labels(cloth, world, panels, config, targets, label_config):
         curve.materials.append(material)
         label = bpy.data.objects.new(name, curve)
         collection.objects.link(label)
-        label.matrix_world = matrix
+        label.matrix_world = mark_vehicle_frame(cloth) @ matrix
         label[LABEL_OWNER_PROPERTY] = cloth.name
         labels.append(label)
     return labels

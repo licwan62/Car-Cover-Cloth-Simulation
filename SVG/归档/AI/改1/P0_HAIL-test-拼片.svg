@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg id="Panels" xmlns="http://www.w3.org/2000/svg" width="10000mm" height="7070mm" viewBox="0 0 2834.65 2004.09">
+  <g>
+    <path d="M2149.12,1471.07c-13.78-16.43-49.83-40.81-99.59-50.63-49.77-9.82-138.95-7.45-181.62-24.29h-762.13c-57.15,9.46-293,25.29-345.51,25.29-51.99,0-70.87,67.83-70.87,97.45v152.22h1488.19v-123.87c0-28.78-14.69-59.74-28.47-76.17" fill="#fff" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+    <path d="M1867.91,1396.15c-41.83-15.39-236.98-107.19-287.11-128.43-15.67-6.64-32.11-7.64-58.2-7.64h-224.45c-42.14,0-136.46,120.97-192.37,136.06h762.13Z" fill="#c8c9c9" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+  </g>
+  <g>
+    <path d="M2149.12,533.03c-13.78,16.43-49.83,40.81-99.59,50.63-49.77,9.82-138.95,7.45-181.62,24.29h-762.13c-57.15-9.46-293-25.29-345.51-25.29-51.99,0-70.87-67.83-70.87-97.45v-152.22h1488.19v123.87c0,28.78-14.69,59.74-28.47,76.17" fill="#fff" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+    <path d="M1867.91,607.94c-41.83,15.39-236.98,107.19-287.11,128.43-15.67,6.64-32.11,7.64-58.2,7.64h-224.45c-42.14,0-136.46-120.97-192.37-136.06h762.13Z" fill="#c8c9c9" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+  </g>
+  <g>
+    <rect x="691.08" y="793.75" width="1484.81" height="411.02" fill="#c8c9c9" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+    <path d="M1552.28,793.75c59.42-21.83,311.34-49.61,352.48-49.61h271.14v49.61h-623.62Z" fill="#c8c9c9" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+    <path d="M1552.28,1204.78c59.42,21.83,311.34,49.61,352.48,49.61h271.14v-49.61h-623.62Z" fill="#c8c9c9" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+    <path d="M1314.71,793.75c-59.42-21.83-311.34-49.61-352.48-49.61h-271.14v49.61h623.62Z" fill="#c8c9c9" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+    <path d="M1314.71,1204.78c-59.42,21.83-311.35,49.61-352.48,49.61h-271.14s0-49.61,0-49.61h623.62Z" fill="#c8c9c9" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+  </g>
+  <g>
+    <polygon points="306.55 1268.56 201.67 1282.73 201.67 715.8 306.55 729.97 306.55 1268.56" fill="#fff" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+    <polygon points="421.35 1254.38 306.55 1268.56 306.55 729.97 421.35 744.15 421.35 1254.38" fill="#fff" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+    <rect x="421.35" y="744.15" width="35.43" height="510.24" fill="#fff" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+  </g>
+  <g>
+    <polygon points="2528.09 1268.56 2632.98 1282.73 2632.98 715.8 2528.09 729.97 2528.09 1268.56" fill="#fff" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+    <polygon points="2413.29 1254.38 2528.09 1268.56 2528.09 729.97 2413.29 744.15 2413.29 1254.38" fill="#fff" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+  </g>
+</svg>

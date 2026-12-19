@@ -1,23 +1,29 @@
+# 生产母版与场景由 Qsync 配对，脚本和图纸由 Git 管理。
+/AI/
+/blender/
+*.[aA][iI]
+*.[bB][lL][eE][nN][dD]
+*.blend[0-9]*
+*.blend@
+*.bphys
+blendcache_*/
+.qsyncclient/
+
+# 运行结果和本机工具状态
+/output/
+/rendered/
+/.github/modernize/.runtime/
 __pycache__/
 *.py[cod]
-*.blend1
-*.blend2
-blender/blendcache_Lab/*
-*.bphys
-
-
-# 运行产物默认不入库；README 和已有基准样例除外。
-output/simulation/*
-output/debug/*
-illustrator/*
-blender/*
-!output/simulation/.gitkeep
-!output/debug/.gitkeep
-
-# Blender binaries are kept locally.
-*.blend
-*.blend@
-
-# Adobe Illustrator source files are kept locally.
-*.ai
+.pytest_cache/
+.ruff_cache/
+.venv/
+.env
+.env.*
+!.env.example
+*.dpapi
+*.lnk
+*.tmp
 desktop.ini
+Thumbs.db
+.DS_Store

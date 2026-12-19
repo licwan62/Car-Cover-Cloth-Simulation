@@ -1,5 +1,7 @@
 # Project Startup
 
+[跨设备接棒与校验](doc/HANDOFF.md) · GitHub 同步代码、PDF 和 SVG，Qsync 同步 AI 与 blender。
+
 本文件是项目入口。完整的业务目标、Illustrator 规范、网格与 Sewing 安全规则、Collision Proxy、分阶段模拟和 Fit Metrics 定义见 [`doc/AGENT.md`](doc/AGENT.md)。
 
 ## 当前约束

@@ -4,12 +4,56 @@ from pathlib import Path
 
 import bpy
 import numpy as np
+from mathutils.bvhtree import BVHTree
 
 
 path = Path(__file__).resolve().parents[2] / "scripts/blender/200_collision_exterior.py"
 spec = importlib.util.spec_from_file_location("exterior", path)
 exterior = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(exterior)
+
+
+def check_mirrors():
+    body = np.zeros((62, 130, 50), dtype=bool)
+    body[6:56, 4:126, 2:48] = True
+    # Paired low steps and a one-sided detail must survive.
+    body[1:61, 30:75, 8:12] = True
+    body[2:6, 65:70, 30:36] = True
+    for grid in (body, body.swapaxes(0, 1)):
+        assert exterior.remove_mirror_pair(grid, 40) == 0
+    single = body.copy()
+    single[1:6, 42:47, 30:36] = True
+    unchanged = single.copy()
+    assert exterior.remove_mirror_pair(single, 40) == 0
+    assert np.array_equal(single, unchanged)
+    pair = single.copy()
+    pair[56:61, 42:47, 30:36] = True
+    ambiguous = pair.copy()
+    ambiguous[1:61, 85:90, 30:36] = True
+    assert exterior.remove_mirror_pair(ambiguous, 40) == 0
+    for axis in (0, 1):
+        result = pair.copy()
+        assert exterior.remove_mirror_pair(result.swapaxes(0, axis), 40) == 300
+        assert np.array_equal(result, body)
+
+    # Sloping window, thin stalk, and a cap above the paired detection
+    # zone where the forward reference has already left the windscreen.
+    window = body.copy()
+    window[:, :, 35:39] = False
+    window[8:54, 4:126, 35:39] = True
+    window[:, :40, 36:39] = False
+    mirrors = window.copy()
+    mirrors[1:61, 42:47, 30:36] = True
+    mirrors[5:57, 43:46, 28:30] = True
+    mirrors[2:60, 43:48, 36:38] = True
+    mirrors[3:8, 44:47, 38] = True
+    for axis in (0, 1):
+        result = mirrors.copy()
+        assert exterior.remove_mirror_pair(result.swapaxes(0, axis), 40) > 0
+        assert np.array_equal(result, window), "Mirror cap or stalk remains"
+
+
+check_mirrors()
 
 
 def cube(name, dimensions, location=(0, 0, 0)):
@@ -54,12 +98,35 @@ exterior.VOXEL_SIZE_MM = 80
 exterior.TARGET_TRIANGLES = 3000
 select([outer, inner, roof])
 proxy = exterior.main()
+assert not proxy["ignore_mirrors"] and proxy["mirror_cells_removed"] == 0
 exterior.retain_exterior_and_validate(proxy.data)
 assert proxy.collision and proxy.get(exterior.GENERATED_TAG)
 assert max(v.co.z for v in proxy.data.vertices) >= 1.4, "Thin roof lost"
 for obj, count, matrix, modifiers in source_state:
     assert len(obj.data.vertices) == count and obj.matrix_world == matrix
     assert len(obj.modifiers) == modifiers, "Source modifiers changed"
+
+# Check the final decimated surface against independent curved body vertices,
+# including positions between the six-direction sampling rays.
+bpy.ops.mesh.primitive_uv_sphere_add(segments=192, ring_count=96, location=(1.02, -1, 1.4))
+body = bpy.context.object
+body.scale = (0.93, 2.35, 0.75)
+body.rotation_euler.z = 0.35
+bpy.context.view_layer.update()
+exterior.VOXEL_SIZE_MM = 40
+exterior.TARGET_TRIANGLES = 12000
+shell = exterior.main()
+assert shell["surface_samples"] > 0 and shell["surface_outside_samples"] == 0
+tree = BVHTree.FromPolygons([v.co for v in shell.data.vertices],
+                            [p.vertices[:] for p in shell.data.polygons])
+gaps = []
+for vertex in body.data.vertices:
+    point = body.matrix_world @ vertex.co
+    near, normal, _, distance = tree.find_nearest(point)
+    gaps.append(distance if (near - point).dot(normal) >= 0 else -distance)
+assert min(gaps) > 0.003, min(gaps)
+exterior.VOXEL_SIZE_MM = 80
+exterior.TARGET_TRIANGLES = 3000
 
 # Physical units produce the same envelope for metre and centimetre scenes.
 bpy.context.scene.unit_settings.scale_length = 0.01

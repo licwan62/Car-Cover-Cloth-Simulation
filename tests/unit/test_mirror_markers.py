@@ -30,7 +30,8 @@ class MirrorMarkerTests(unittest.TestCase):
     def test_half_ellipse_inside_test(self):
         source = (ROOT / "scripts" / "blender" / "100_marks.py").read_text(encoding="utf-8")
         tree = ast.parse(source)
-        names = {"MARK_SHAPE_RECT", "MARK_SHAPE_HALF_ELLIPSE", "mark_inside"}
+        names = {"MARK_SHAPE_RECT", "MARK_SHAPE_HALF_ELLIPSE", "mark_inside",
+                 "MARK_SHAPE_BUCKLE", "BUCKLE_BOTTOM", "BUCKLE_INNER_RADIUS"}
         nodes = [
             node for node in tree.body
             if getattr(node, "name", None) in names
@@ -39,6 +40,11 @@ class MirrorMarkerTests(unittest.TestCase):
         namespace = {}
         exec(compile(ast.Module(nodes, []), "100_marks.py", "exec"), namespace)
         inside = namespace["mark_inside"]
+        buckle = namespace["MARK_SHAPE_BUCKLE"]
+        self.assertTrue(inside(0.92, -0.6, buckle))
+        self.assertTrue(inside(0, 0.92, buckle))
+        self.assertFalse(inside(0, 0, buckle))
+        self.assertFalse(inside(0.92, -0.8, buckle))
         half = namespace["MARK_SHAPE_HALF_ELLIPSE"]
         self.assertTrue(inside(0.0, -0.99, half))   # just above the straight edge
         self.assertTrue(inside(0.0, 0.99, half))    # just below the apex

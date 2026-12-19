@@ -21,7 +21,7 @@ import bpy
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = PROJECT_ROOT / "scripts"
 CONFIG_DRIVEN = SCRIPTS / "blender" / "config_driven"
-SAMPLE_SVG = SCRIPTS / "illustrator" / "SVG" / "PK-L_0814_sewing.svg"
+SAMPLE_SVG = PROJECT_ROOT / "SVG" / "示例" / "PK-L_0814_sewing.svg"
 
 failures = []
 last_error = []

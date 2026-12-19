@@ -1,0 +1,21 @@
+[Unit]
+Description=AI artboard export workbench
+After=network.target
+
+[Service]
+DynamicUser=yes
+WorkingDirectory=/opt/ai-artboards/current
+Environment=PYTHONUTF8=1
+Environment=HOME=/tmp
+ExecStart=/opt/ai-artboards/venv/bin/waitress-serve --listen=127.0.0.1:8785 --threads=3 --max-request-body-size=62914560 app:app
+Restart=on-failure
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+MemoryMax=650M
+TasksMax=48
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

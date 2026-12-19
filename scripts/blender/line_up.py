@@ -401,12 +401,9 @@ class OBJECT_OT_sort_arrange(bpy.types.Operator):
 # 注册并运行
 # ============================================================
 
-try:
-    bpy.utils.unregister_class(
-        OBJECT_OT_sort_arrange
-    )
-except:
-    pass
+previous = getattr(bpy.types, "OBJECT_OT_sort_arrange_selected", None)
+if previous is not None:
+    bpy.utils.unregister_class(previous)
 
 
 bpy.utils.register_class(

@@ -7,12 +7,15 @@ never overwritten. Geometry is split, not fitted to a different car template.
 """
 
 import argparse
+from copy import deepcopy
+from math import cos, isfinite, radians, sin
 import os
 import json
 from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import xml.etree.ElementTree as ET
 
@@ -20,20 +23,23 @@ import xml.etree.ElementTree as ET
 SVG = "http://www.w3.org/2000/svg"
 TOKEN = re.compile(r"[A-Za-z]|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
 EPS = 1e-6
+OUTLINES = {"path", "rect", "polygon"}
 # Illustrator exports can retain a few hundredths of a unit of rounding drift
 # at a path's closing point.  Keep geometric comparisons strict elsewhere, but
 # allow that export precision when recognizing TOP end hems.
 BOUNDARY_EPS = 0.05
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-EXPORT_DIR = PROJECT_ROOT / "illustrator" / "export"
-OUTPUT_DIR = EXPORT_DIR / "sewing_svg"
+SVG_DIR = PROJECT_ROOT / "SVG"
+PATTERN_DIR = SVG_DIR / "原始版型"
+AI_DIR = PROJECT_ROOT / "AI"
+OUTPUT_DIR = SVG_DIR / "缝纫版型"
 
 
 def near(a, b):
     return max(abs(a[0] - b[0]), abs(a[1] - b[1])) < EPS
 
 
-def parse_path(data):
+def parse_path(data, *, allow_closed_subpaths=False):
     """Return closed contour segments (start, end, cubic-controls-or-None)."""
     if TOKEN.sub("", data).replace(",", "").strip():
         raise ValueError("Invalid SVG path data")
@@ -52,6 +58,8 @@ def parse_path(data):
         if index >= len(tokens) or tokens[index].isalpha():
             raise ValueError("Missing SVG path coordinate")
         value = float(tokens[index])
+        if not isfinite(value):
+            raise ValueError("Non-finite SVG path coordinate")
         index += 1
         return value
 
@@ -63,6 +71,9 @@ def parse_path(data):
         if tokens[index].isalpha():
             command = tokens[index]
             index += 1
+        if allow_closed_subpaths and closed and command in ("M", "m"):
+            closed = False
+            start = None
         if command is None or closed:
             raise ValueError("Expected one closed contour per PANEL")
         kind, relative = command.upper(), command.islower()
@@ -112,37 +123,120 @@ def parse_path(data):
         if controls is not None or not near(cursor, end):
             segments.append((cursor, end, controls))
         cursor, previous = end, kind
+    if not closed and segments and max(abs(a - b) for a, b in zip(cursor, start)) <= 0.015:
+        # Illustrator sometimes omits Z after returning to the start to export precision.
+        if not near(cursor, start):
+            segments.append((cursor, start, None))
+        closed = True
     if not closed or len(segments) < 3:
         raise ValueError("Each PANEL must be a closed, non-degenerate contour")
     return segments
 
 
-def contour(element):
+def contour(element, *, allow_closed_subpaths=False, _pose=(1, 0j)):
+    transform = element.get("transform", "").strip()
+    if transform:
+        _pose = compose_pose(_pose, parse_transform(transform))
     kind = element.tag.rsplit("}", 1)[-1]
     if kind == "g":
         # Illustrator often preserves a named PANEL layer as a group that
         # contains its single outline path.  Treat that wrapper as the panel
         # geometry, while rejecting compound/multiple-outline panels because
         # the sewing partitioner needs one closed contour.
-        children = list(element)
+        children = [el for el in element if el.tag.rsplit("}", 1)[-1] not in {"title", "desc", "metadata"}]
         if len(children) != 1:
             raise ValueError("PANEL group must contain exactly one outline")
-        if children[0].get("transform"):
-            raise ValueError("Apply SVG transforms before conversion")
-        return contour(children[0])
+        return contour(children[0], allow_closed_subpaths=allow_closed_subpaths, _pose=_pose)
     if kind == "path":
-        return parse_path(element.get("d", ""))
-    if kind == "rect":
+        segments = parse_path(element.get("d", ""), allow_closed_subpaths=allow_closed_subpaths)
+    elif kind == "polygon":
+        points = element.get("points", "")
+        if any(token.isalpha() for token in TOKEN.findall(points)):
+            raise ValueError("Invalid polygon coordinates")
+        segments = parse_path("M" + points + "Z")
+    elif kind == "rect":
         if float(element.get("rx", 0)) or float(element.get("ry", 0)):
             raise ValueError("Convert rounded rectangles to paths first")
         x, y, w, h = (float(element.get(k, 0)) for k in ("x", "y", "width", "height"))
         if min(w, h) <= 0:
             raise ValueError("PANEL rectangle has invalid dimensions")
-        return parse_path(f"M{x},{y}h{w}v{h}h{-w}Z")
-    raise ValueError(f"Unsupported PANEL geometry: {kind}")
+        segments = parse_path(f"M{x},{y}h{w}v{h}h{-w}Z")
+    else:
+        raise ValueError(f"Unsupported PANEL geometry: {kind}")
+    rotation, offset = _pose
+    if rotation == 1 and offset == 0:
+        return segments
+
+    def apply(point):
+        value = rotation * complex(*point) + offset
+        return value.real, value.imag
+
+    return [(apply(a), apply(b), tuple(map(apply, c)) if c else None) for a, b, c in segments]
 
 
-def assign_panel_ids_by_y(root):
+def compose_pose(outer, inner):
+    # A rigid SVG transform maps a complex point z to rotation * z + offset.
+    r, t = outer
+    u, v = inner
+    return r * u, r * v + t
+
+
+def parse_transform(transform):
+    pose = (1, 0j)
+    remaining = transform.strip()
+    error = ValueError(f"Apply SVG transforms before conversion: {transform}")
+    while remaining:
+        match = re.match(r"(translate|rotate|matrix)\s*\(([^()]*)\)", remaining)
+        if not match:
+            raise error
+        try:
+            values = [float(v) for v in re.split(r"\s*,\s*|\s+", match[2].strip())]
+        except ValueError:
+            raise error from None
+        if not all(map(isfinite, values)):
+            raise error
+        if match[1] == "translate" and len(values) in (1, 2):
+            step = (1, complex(*values))
+        elif match[1] == "rotate" and len(values) in (1, 3):
+            angle = values[0] % 360
+            # Keep axis-aligned edges exact for Illustrator quarter turns.
+            rotation = (1j ** int(angle // 90) if angle % 90 == 0
+                        else complex(cos(radians(angle)), sin(radians(angle))))
+            center = complex(*values[1:])
+            step = (rotation, center - rotation * center)
+        elif match[1] == "matrix" and len(values) == 6:
+            a, b, c, d, x, y = values
+            rotation = complex(a, b)
+            if c != -b or d != a or abs(abs(rotation) - 1) > EPS:
+                raise error
+            step = (rotation, complex(x, y))
+        else:
+            raise error
+        pose = compose_pose(pose, step)
+        remaining = remaining[match.end():].lstrip()
+        if remaining.startswith(","):
+            remaining = remaining[1:].lstrip()
+            if not remaining:
+                raise error
+    return pose
+
+
+def drawing_contour_reader(root):
+    parents = {child: parent for parent in root.iter() for child in parent}
+
+    def read_contour(element, **options):
+        pose = (1, 0j)
+        parent = parents.get(element)
+        while parent is not None:
+            if parent.get("transform"):
+                pose = compose_pose(parse_transform(parent.get("transform")), pose)
+            parent = parents.get(parent)
+        return contour(element, _pose=pose, **options)
+
+    return read_contour
+
+
+def assign_panel_ids_by_y(root, read_contour=None):
     """Assign LEFT/TOP/RIGHT to exactly three panel outlines by vertical order.
 
     This supports flat SVG exports where Illustrator has lost some or all of
@@ -154,8 +248,10 @@ def assign_panel_ids_by_y(root):
     names are untrustworthy: all PANEL_* names are dropped and the three
     outlines are recognized as if the input had no semantics.
     """
+    if read_contour is None:
+        read_contour = drawing_contour_reader(root)
     try:
-        return _assign_panel_ids_by_y(root, use_existing=True)
+        return _assign_panel_ids_by_y(root, read_contour, use_existing=True)
     except ValueError as error:
         if not any(element.get("id", "").startswith("PANEL_")
                    for element in root.iter()):
@@ -165,10 +261,10 @@ def assign_panel_ids_by_y(root):
     for element in root.iter():
         if element.get("id", "").startswith("PANEL_"):
             del element.attrib["id"]
-    return _assign_panel_ids_by_y(root, use_existing=False)
+    return _assign_panel_ids_by_y(root, read_contour, use_existing=False)
 
 
-def _assign_panel_ids_by_y(root, use_existing):
+def _assign_panel_ids_by_y(root, read_contour, use_existing):
     candidates = []
 
     # Semantic sewing SVGs can contain auxiliary artwork (labels, guides,
@@ -186,34 +282,51 @@ def _assign_panel_ids_by_y(root, use_existing):
     def visit(element):
         kind = element.tag.rsplit("}", 1)[-1]
         named = use_existing and element.get("id", "").startswith("PANEL_")
-        if named or kind in {"path", "rect"}:
-            segments = contour(element)
+        if named or kind in OUTLINES:
+            segments = read_contour(element)
             points = [point for start, end, controls in segments
                       for point in (start, end, *(controls or ()))]
             low = min(point[1] for point in points)
             high = max(point[1] for point in points)
-            candidates.append(((low + high) / 2.0, element))
+            box = min(p[0] for p in points), low, max(p[0] for p in points), high
+            candidates.append(((low + high) / 2.0, element, box))
             return
         for child in element:
             visit(child)
 
     visit(search_root)
+    # Some Illustrator files split the three production outlines across two
+    # sibling layers. Only use lineS when its direct shapes fill the exact gap.
+    if panel_layers and 0 < len(candidates) < 3:
+        siblings = next((parent for parent in root.iter() if search_root in parent), ())
+        line_layers = [el for el in siblings
+                       if el.tag == f"{{{SVG}}}g" and el.get("id") == "lineS"]
+        if len(line_layers) == 1:
+            shapes = list(line_layers[0])
+            if len(shapes) == 3 - len(candidates) and all(
+                    el.tag.rsplit("}", 1)[-1] in OUTLINES for el in shapes):
+                for shape in shapes:
+                    visit(shape)
     if len(candidates) != 3:
         raise ValueError(
-            "Vertical semantic assignment requires exactly three path/rect "
-            f"outlines; found {len(candidates)}"
+            f"三片式版型需要 3 个独立裁片轮廓，实际找到 {len(candidates)} 个。"
         )
     candidates.sort(key=lambda item: item[0])
+    for center, element, (x, y, u, v) in candidates:
+        for other_y, other, (l, t, r, b) in candidates:
+            if other is not element and (abs(center - other_y) < EPS or
+                                         (l <= x <= u <= r and t <= y <= v <= b)):
+                raise ValueError("无法按纵向位置区分三块裁片：轮廓嵌套或中心等高。请检查是否缺片或包含片内标记。")
     names = ("PANEL_LEFT", "PANEL_TOP", "PANEL_RIGHT")
-    for name, (_center_y, element) in zip(names, candidates):
+    for name, (_center_y, element, _) in zip(names, candidates):
         existing = element.get("id", "")
         if existing.startswith("PANEL_") and existing != name:
             raise ValueError(
                 f"{existing} is positioned where {name} is expected"
             )
-    for name, (_center_y, element) in zip(names, candidates):
+    for name, (_center_y, element, _) in zip(names, candidates):
         element.set("id", name)
-    return {name: center_y for name, (center_y, _element) in zip(names, candidates)}
+    return {name: item[0] for name, item in zip(names, candidates)}
 
 
 def path_data(segments, closed=False):
@@ -235,23 +348,55 @@ def left_to_right(segments):
 
 def split_panel(segments, top=False):
     """Recognize the straight hem edges in the supplied horizontal layout."""
+    def straight_along(segment, axis):
+        start, end, controls = segment
+        points = (start, *(controls or ()), end)
+        if any(abs(p[1 - axis] - start[1 - axis]) >= EPS for p in points):
+            return False
+        # Illustrator sometimes writes a straight edge as a smooth cubic.
+        # Accept ordered handles only, so a folded-back curve cannot be a hem.
+        direction = 1 if end[axis] >= start[axis] else -1
+        return all((b[axis] - a[axis]) * direction >= -EPS
+                   for a, b in zip(points, points[1:]))
+
     xs = [p[0] for a, b, c in segments for p in (a, b, *(c or ()))]
     low, high = min(xs), max(xs)
     width = high - low
     if width <= EPS:
         raise ValueError("PANEL has no longitudinal extent")
     if not top:
-        candidates = [i for i, (a, b, c) in enumerate(segments)
-                      if c is None and abs(a[1] - b[1]) < EPS
-                      and abs(a[0] - b[0]) >= width * 0.9]
-        if len(candidates) != 1:
+        candidates = [i for i, segment in enumerate(segments)
+                      if abs(segment[0][0] - segment[1][0]) >= width * 0.9
+                      and straight_along(segment, axis=0)]
+        if len(candidates) == 1:
+            i = candidates[0]
+            return left_to_right(segments[i + 1:] + segments[:i]), [segments[i]]
+        # Adjacent, consistently oriented straight segments form one hem even
+        # when the path start lies in its middle.
+        runs = []
+        run = []
+        pivot = next((i for i, edge in enumerate(segments) if not straight_along(edge, 0)), None)
+        if pivot is None:
+            raise ValueError("Side PANEL has no curved or transverse boundary")
+        for offset in range(1, len(segments) + 1):
+            i = (pivot + offset) % len(segments)
+            a, b, _ = segments[i]
+            horizontal = straight_along(segments[i], 0)
+            if run and (not horizontal or (b[0] - a[0]) * (a[0] - segments[run[0]][0][0]) < 0):
+                if abs(segments[run[-1]][1][0] - segments[run[0]][0][0]) >= width * 0.9:
+                    runs.append(run)
+                run = []
+            if horizontal:
+                run.append(i)
+        if len(runs) != 1:
             raise ValueError("Side PANEL needs one unambiguous long horizontal HEM edge")
-        i = candidates[0]
-        return left_to_right(segments[i + 1:] + segments[:i]), [segments[i]]
-    end_indices = [i for i, (a, b, c) in enumerate(segments)
-                   if c is None and abs(a[0] - b[0]) < EPS
-                   and (abs(a[0] - low) < BOUNDARY_EPS
-                        or abs(a[0] - high) < BOUNDARY_EPS)]
+        hem = runs[0]
+        seam = [segments[(hem[-1] + i + 1) % len(segments)] for i in range(len(segments) - len(hem))]
+        return left_to_right(seam), [segments[i] for i in hem]
+    end_indices = [i for i, segment in enumerate(segments)
+                   if straight_along(segment, axis=1)
+                   and (abs(segment[0][0] - low) < BOUNDARY_EPS
+                        or abs(segment[0][0] - high) < BOUNDARY_EPS)]
 
     # Illustrator may split one straight TOP end into several consecutive
     # vertical path commands. Treat each cyclic run at one X extreme as a
@@ -315,51 +460,193 @@ def physical_size(root, scale=10.0):
             for key, value in (("width", width), ("height", height))}
 
 
-def convert_tree(root, front="right", scale=10.0):
+def svg_writer(root, scale, compact):
+    attributes = {k: v for k, v in root.attrib.items() if k in {"viewBox", "version"}}
+    output = ET.Element(f"{{{SVG}}}svg", {**physical_size(root, scale), **attributes})
+    groups = {name: ET.SubElement(output, f"{{{SVG}}}g", id=name)
+              for name in ("PANEL", "SEAM", "HEM")}
+    line_style = {"fill": "none", "stroke-width": "3",
+                  "stroke-linecap": "square", "stroke-linejoin": "round"}
+    colors = {"PANEL": "#39b54a", "SEAM": "#c1272d", "HEM": "blue"}
+    if compact:
+        output.attrib.update(line_style)
+        for name, group in groups.items():
+            group.set("stroke", colors[name])
+
+    def add(layer, name, segments, closed=False):
+        attrs = {"id": name, "d": path_data(segments, closed)}
+        if not compact:
+            attrs.update(line_style, stroke=colors[layer])
+        return ET.SubElement(groups[layer], f"{{{SVG}}}path", attrs)
+
+    return output, add
+
+
+def without_dimensions(root):
+    """Exclude annotation groups before either recognition path indexes shapes."""
+    def is_dimensions(el):
+        if el.tag.rsplit("}", 1)[-1] != "g":
+            return False
+        return any(re.fullmatch(r"dimensions(?:[-_ ]+\d+)?", el.get(key, "").strip(), re.I)
+                   for key in ("id", "data-name", "name", "{http://www.inkscape.org/namespaces/inkscape}label"))
+
+    if not any(is_dimensions(el) for el in root.iter() if el is not root):
+        return root
+    clean = deepcopy(root)
+    for parent in clean.iter():
+        for child in list(parent):
+            if is_dimensions(child):
+                parent.remove(child)
+    return clean
+
+
+def pattern_graph(root, front="right", scale=10.0, compact=False):
+    if __package__:
+        from .pattern_graph import Pattern
+    elif __name__ == "__main__":
+        from pattern_graph import Pattern
+    else:
+        from scripts.illustrator.pattern_graph import Pattern
+    return Pattern(root, drawing_contour_reader, lambda: svg_writer(root, scale, compact), front)
+
+
+def convert_tree(root, front="right", scale=10.0, *, compact=False, feedback=None,
+                 ai_model=None, confirm_ai=None, confirm_trial=None, editor=None, manual=False):
     if front not in {"left", "right"}:
         raise ValueError("front must be left or right")
+    root = without_dimensions(root)
+    graph = None
+    try:
+        graph = pattern_graph(root, front, scale, compact)
+    except (ValueError, IndexError, ZeroDivisionError) as error:
+        if manual:
+            raise ValueError(f"无法读取裁片：{error}") from error
+    def pair(reason):
+        if editor is None:
+            raise ValueError("需要配对编辑器")
+        return graph.compile(editor(graph, reason), feedback)
+
+    if manual:
+        return pair("")
+    if graph and graph.path.is_file():
+        try:
+            return graph.solve(feedback)
+        except ValueError as error:
+            if editor: return pair(str(error))
+            raise
+
+    # Existing garment solvers retain their geometric constraints and IDs.
+    # Unknown layouts go through the count-independent graph, never through
+    # a guessed subset of three panels. A declined edit never invokes remote AI.
+    local = {} if feedback is not None else None
+    try:
+        output = _convert_local(deepcopy(root) if ai_model else root, front, scale, compact, local, confirm_trial)
+    except ValueError as error:
+        if graph:
+            try:
+                return graph.solve(feedback)
+            except ValueError as unresolved:
+                if editor:
+                    return pair(str(unresolved) + "。" + str(error))
+                if not ai_model and len(graph.mm) != 3:
+                    raise ValueError(f"{error}\n{unresolved}。可用 --pair 手动配对。") from error
+        if not ai_model or (confirm_ai is not None and not confirm_ai(str(error))):
+            raise
+        if __package__:
+            from .ai_sewing import convert_svg
+        elif __name__ == "__main__":
+            from ai_sewing import convert_svg
+        else:
+            from scripts.illustrator.ai_sewing import convert_svg
+        return convert_svg(root, front, ai_model, feedback, drawing_contour_reader,
+                           lambda: svg_writer(root, scale, compact))
+    if feedback is not None:
+        feedback.update(local)
+    return output
+
+
+def _convert_local(root, front, scale, compact, feedback, confirm_trial=None):
+    # Definitions and dimension artwork are not physical panels. Keep CSS
+    # definitions available to material recognition when pruning their geometry.
+    has_production_layer = any(el.get("id") in {"PANEL", "lineS", "Pattern-pieces"} for el in root.iter())
+
+    def auxiliary(el):
+        kind = el.tag.rsplit("}", 1)[-1]
+        return (kind in {"defs", "symbol", "clipPath", "mask", "marker", "pattern"}
+                or (has_production_layer and kind == "g" and el.get("id") == "pics")
+                or el.get("display") == "none"
+                or re.search(r"(?:^|;)\s*display\s*:\s*none\s*(?:;|$)", el.get("style", "")))
+
+    if any(auxiliary(el) for el in root.iter() if el is not root):
+        root = deepcopy(root)
+        for parent in list(root.iter()):
+            for child in list(parent):
+                if auxiliary(child):
+                    styles = list(child.findall(".//{*}style"))
+                    index = list(parent).index(child)
+                    parent.remove(child)
+                    parent[index:index] = styles
 
     # Flat Illustrator SVG exports may lose some or all semantic names.
     # Restore missing names from the established vertical layout before
     # collecting panels.  Exactly named inputs are left untouched; extra or
     # renamed duplicates (e.g. "PANEL_RIGHT-2") go through recognition too.
+    read_contour = drawing_contour_reader(root)
+
     panel_ids = [
         element.get("id") for element in root.iter()
         if element.get("id", "").startswith("PANEL_")
     ]
-    if sorted(panel_ids) != ["PANEL_LEFT", "PANEL_RIGHT", "PANEL_TOP"]:
-        assign_panel_ids_by_y(root)
+    reconstructed = None
+    named_layout = any(el.get("id") == "Pattern-pieces" for el in root.iter())
+    panel_layer = next((el for el in root.iter() if el.get("id") == "PANEL"), root)
+    if named_layout or (sorted(panel_ids) != ["PANEL_LEFT", "PANEL_RIGHT", "PANEL_TOP"] and sum(
+            el.tag.rsplit("}", 1)[-1] in OUTLINES for el in panel_layer.iter()) >= 7):
+        if __package__:
+            from .reconstructed_layout import identify, millimetre_pieces
+        elif __name__ == "__main__":
+            from reconstructed_layout import identify, millimetre_pieces
+        else:
+            from scripts.illustrator.reconstructed_layout import identify, millimetre_pieces
+        reconstructed = identify(root, read_contour)
+        if named_layout and reconstructed is None:
+            raise ValueError("Cannot identify reconstructed pieces from their contours and layout")
+    if reconstructed is None and sorted(panel_ids) != ["PANEL_LEFT", "PANEL_RIGHT", "PANEL_TOP"]:
+        assign_panel_ids_by_y(root, read_contour)
 
     panels = {}
 
-    def visit(element, transformed=False):
-        transformed = transformed or bool(element.get("transform"))
+    def visit(element):
         name = element.get("id", "")
         if name.startswith("PANEL_"):
             if name not in {"PANEL_TOP", "PANEL_LEFT", "PANEL_RIGHT"}:
                 raise ValueError(f"Unexpected panel {name}")
             if name in panels:
                 raise ValueError(f"Duplicate {name}")
-            if transformed:
-                raise ValueError("Apply SVG transforms before conversion")
-            panels[name] = contour(element)
+            panels[name] = read_contour(element)
         for child in element:
-            visit(child, transformed)
+            visit(child)
 
-    visit(root)
-    if set(panels) != {"PANEL_TOP", "PANEL_LEFT", "PANEL_RIGHT"}:
-        raise ValueError("Input requires PANEL_TOP, PANEL_LEFT and PANEL_RIGHT")
-    attributes = {k: v for k, v in root.attrib.items() if k in {"viewBox", "version"}}
-    output = ET.Element(f"{{{SVG}}}svg", {**physical_size(root, scale), **attributes})
-    groups = {name: ET.SubElement(output, f"{{{SVG}}}g", id=name)
-              for name in ("PANEL", "SEAM", "HEM")}
+    if reconstructed is None:
+        visit(root)
+        if set(panels) != {"PANEL_TOP", "PANEL_LEFT", "PANEL_RIGHT"}:
+            raise ValueError("Input requires PANEL_TOP, PANEL_LEFT and PANEL_RIGHT")
+    output, add = svg_writer(root, scale, compact)
 
-    def add(layer, name, segments, closed=False):
-        ET.SubElement(groups[layer], f"{{{SVG}}}path", {
-            "id": name, "d": path_data(segments, closed), "fill": "none",
-            "stroke": {"PANEL": "#39b54a", "SEAM": "#c1272d", "HEM": "blue"}[layer],
-            "stroke-width": "3", "stroke-linecap": "square", "stroke-linejoin": "round",
-        })
+    if reconstructed is not None:
+        if __package__:
+            from .reconstructed_seams import configure
+        elif __name__ == "__main__":
+            from reconstructed_seams import configure
+        else:
+            from scripts.illustrator.reconstructed_seams import configure
+        pieces, stiff = reconstructed
+        if root.get("preserveAspectRatio"):
+            output.set("preserveAspectRatio", root.get("preserveAspectRatio"))
+        pieces = millimetre_pieces(output, pieces)
+        output.set("data-stitch-layout", "reconstructed-mm")
+        configure(pieces, add, front, stiff, feedback, confirm_trial)
+        return output
 
     # Preserve the flat-pattern reading order in the exported PANEL layer:
     # upper side, centre roof, lower side.  This makes semantic inspection in
@@ -401,7 +688,9 @@ def read_ai(source):
         script = script.replace("__SOURCE__", json.dumps(copy.as_posix(), ensure_ascii=True))
         script = script.replace("__OUTPUT__", json.dumps(result.as_posix(), ensure_ascii=True))
         jsx = directory / "read.jsx"
-        jsx.write_text(script, encoding="utf-8")
+        # ExtendScript on Windows otherwise reads non-ASCII board names using
+        # the system code page on some Illustrator installations.
+        jsx.write_text(script, encoding="utf-8-sig")
         # Pass paths as literal PowerShell strings, never interpolate shell code.
         literal = str(jsx).replace("'", "''")
         command = ("$ErrorActionPreference='Stop'; "
@@ -418,45 +707,120 @@ def read_ai(source):
         return ET.parse(result).getroot()
 
 
-def default_output(source):
+def default_output(source, output_dir=None):
     source = Path(source).resolve()
+    parent = Path()
+    for directory in (PATTERN_DIR, AI_DIR, OUTPUT_DIR, SVG_DIR):
+        if source.is_relative_to(directory):
+            parent = source.parent.relative_to(directory)
+            break
+    return (output_dir or OUTPUT_DIR) / parent / (source.stem + "_sewing.svg")
+
+
+def source_tree(source, board=None, interactive=False):
+    if source.suffix.lower() != ".ai":
+        if board is not None:
+            raise ValueError("--board 仅用于 AI 原文件")
+        return ET.parse(source).getroot()
+    if board is None:
+        try:
+            return read_ai(source)
+        except (ValueError, OSError) as exc:
+            if not interactive:
+                raise
+            original = str(exc).splitlines()[0]
+    else:
+        original = ""
+    if __package__:
+        from .ai_boards import boards
+    elif __name__ == "__main__":
+        from ai_boards import boards
+    else:
+        from scripts.illustrator.ai_boards import boards
     try:
-        parent = source.parent.relative_to(EXPORT_DIR)
-    except ValueError:
-        parent = Path()
-    return OUTPUT_DIR / parent / (source.stem + "_sewing.svg")
+        candidates = [g for g in boards(source) if board in (None,0,int(g.get("data-artboard")))]
+    except Exception as error:
+        raise ValueError(f"{original}。无法读取 AI 兼容画板：{error}") from error
+    if not candidates:
+        raise ValueError(f"{original}。没有找到可用的拼片画板")
+    if board and len(candidates)==1:
+        return candidates[0]
+    if not interactive:
+        raise ValueError("画板不唯一，请用图形界面选择")
+    if __package__:
+        from .pair_editor import choose_board
+    elif __name__ == "__main__":
+        from pair_editor import choose_board
+    else:
+        from scripts.illustrator.pair_editor import choose_board
+    return choose_board(candidates, source, drawing_contour_reader)
 
 
-def convert_file(source, destination=None, front="right", scale=10.0, overwrite=True):
+def convert_file(source, destination=None, front="right", scale=10.0, overwrite=True, *, compact=False, feedback=None, ai_model=None, confirm_ai=None, confirm_trial=None, editor=None, manual=False, board=None):
     source = Path(source)
     destination = Path(destination) if destination else default_output(source)
     if source.resolve() == destination.resolve():
         raise ValueError("Output must differ from the original input")
+    if destination.suffix.lower() != ".svg":
+        raise ValueError("Output must be an .svg file")
     if destination.exists() and not overwrite:
         raise FileExistsError(f"Output already exists: {destination}")
-    root = read_ai(source) if source.suffix.lower() == ".ai" else ET.parse(source).getroot()
-    output = convert_tree(root, front, scale)
+    root = source_tree(source, board, editor is not None)
+    output = convert_tree(root, front, scale, compact=compact, feedback=feedback,
+                          ai_model=ai_model, confirm_ai=confirm_ai, confirm_trial=confirm_trial,
+                          editor=editor, manual=manual)
     ET.register_namespace("", SVG)
     ET.indent(output, space="  ")
     destination.parent.mkdir(parents=True, exist_ok=True)
     # Write beside the destination, then swap it in: a failed write never
     # leaves a truncated semantic file behind.
-    temporary = destination.with_name(destination.name + ".tmp")
+    temporary = tempfile.NamedTemporaryFile(
+        dir=destination.parent, suffix=".tmp", delete=False
+    )
     try:
-        with temporary.open("wb") as stream:
+        with temporary as stream:
             ET.ElementTree(output).write(stream, encoding="utf-8", xml_declaration=True)
-        if not overwrite and destination.exists():
-            raise FileExistsError(f"Output already exists: {destination}")
-        os.replace(temporary, destination)
+        if overwrite:
+            os.replace(temporary.name, destination)
+        elif os.name == "nt":
+            os.rename(temporary.name, destination)  # Windows refuses an existing target.
+        else:
+            os.link(temporary.name, destination)
     finally:
-        temporary.unlink(missing_ok=True)
+        Path(temporary.name).unlink(missing_ok=True)
     return destination
 
 
-def main():
+def batch_files(directory, include_svg):
+    excluded = {OUTPUT_DIR, SVG_DIR / "视图", SVG_DIR / "备份"}
+    if directory in excluded or excluded.intersection(directory.parents):
+        return
+    for parent, folders, filenames in os.walk(directory):
+        parent = Path(parent)
+        folders[:] = sorted(name for name in folders
+                            if not name.startswith(".") and parent / name not in excluded)
+        for name in sorted(filenames):
+            path = parent / name
+            if path.suffix.lower() == ".ai":
+                yield path
+            elif include_svg and path.suffix.lower() == ".svg":
+                try:
+                    layers = {g.get("id") for event, g in ET.iterparse(path, events=("start",))
+                              if g.tag.rsplit("}", 1)[-1] == "g"}
+                except ET.ParseError:
+                    layers = set()  # convert_file will report the malformed file.
+                if not {"PANEL", "SEAM", "HEM"} <= layers:
+                    yield path
+
+
+def main(*, include_svg=False, compact=False, choose_output=False):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("input", nargs="*", help="AI/SVG files or directories (recursive AI batch)")
-    parser.add_argument("-o", "--output")
+    extensions = "AI/SVG" if include_svg else "AI"
+    parser.add_argument("input", nargs="*", help=f"AI/SVG files or directories (recursive {extensions} batch)")
+    location = parser.add_mutually_exclusive_group()
+    location.add_argument("-o", "--output")
+    if choose_output:
+        location.add_argument("--output-dir", type=Path, help="Export under this directory without a dialog")
     parser.add_argument("--front", choices=("left", "right"), default="right",
                         help="Car front in the flat SVG (default: right, as in Tesla reference)")
     parser.add_argument("--scale", type=float, default=10.0,
@@ -464,7 +828,20 @@ def main():
                              "(default: 10, Large Canvas; 1 for a normal document)")
     parser.add_argument("--no-overwrite", action="store_true",
                         help="Fail instead of replacing an existing *_sewing.svg (default: replace)")
+    parser.add_argument("--board", type=int, help="AI compatible page, starting at 1 (0 opens the picker)")
+    parser.add_argument("--pair", action="store_true", help="Open the local panel pairing editor, including for known layouts")
+    parser.add_argument("--trial-cap", action="store_true", help="Allow a local paired-crescent trial with a resized rectangular end panel")
+    parser.add_argument("--ai", action="store_true", help="Only if local conversion fails, send SVG source (including text and layer names) to OpenAI")
     args = parser.parse_args()
+    ai_model = (os.getenv("OPENAI_SEWING_MODEL") or "gpt-5.4") if args.ai else None
+    interactive = not args.input or (choose_output and not args.output and args.output_dir is None)
+
+    def input_error(reason):
+        if interactive:
+            from tkinter import messagebox
+            messagebox.showerror("导出失败", reason)
+        parser.error(reason)
+
     if not args.input:
         from tkinter import Tk, filedialog
         window = Tk()
@@ -476,36 +853,142 @@ def main():
             return
     sources = []
     for value in args.input:
-        path = Path(value)
-        sources.extend(sorted(p for p in path.rglob("*") if p.suffix.lower() == ".ai")
-                       if path.is_dir() else [path])
+        path = Path(value).resolve()
+        if path.is_dir():
+            sources.extend(batch_files(path, include_svg))
+        elif path.suffix.lower() in {".svg", ".ai"}:
+            sources.append(path)
+        else:
+            input_error(f"请选择 AI、SVG 文件或目录：{path}")
     sources = list(dict.fromkeys(p.resolve() for p in sources))
     if not sources:
-        parser.exit(1, "No AI files found\n")
+        input_error(f"没有找到可转换的 {extensions} 文件")
     if args.output and len(sources) != 1:
         parser.error("--output requires exactly one input file")
-    results = []
+    output_dir = getattr(args, "output_dir", None) or OUTPUT_DIR
+    if choose_output and not args.output and args.output_dir is None:
+        from tkinter import filedialog
+        if len(sources) == 1 and not any(Path(value).is_dir() for value in args.input):
+            selected = filedialog.asksaveasfilename(
+                title="导出缝纫 SVG", initialdir=str(OUTPUT_DIR),
+                initialfile=default_output(sources[0]).name,
+                defaultextension=".svg", filetypes=[("SVG 文件", "*.svg")])
+            if not selected:
+                return
+            args.output = selected
+        else:
+            selected = filedialog.askdirectory(title="选择缝纫 SVG 批量导出目录", initialdir=str(OUTPUT_DIR))
+            if not selected:
+                return
+            output_dir = Path(selected)
+    def ask_trial(changes):
+        from tkinter import messagebox
+        return messagebox.askyesno("本地试缝", f"{source.name}\n{changes}\n\n"
+            "按以上尺寸导出试缝 SVG？原图保持不变，不发送文件。", default="no")
+
+    def edit_local(graph, reason):
+        if __package__:
+            from .pair_editor import edit
+        elif __name__ == "__main__":
+            from pair_editor import edit
+        else:
+            from scripts.illustrator.pair_editor import edit
+        return edit(graph, source.name, reason)
+
+    # A directory conversion must not stop at modal dialogs for every file.
+    editor = edit_local if args.pair or args.board == 0 or (interactive and len(sources)==1 and not args.ai) else None
+    destinations = {}
     for source in sources:
-        target = Path(args.output) if args.output else default_output(source)
+        target = Path(args.output).resolve() if args.output else default_output(source, output_dir).resolve()
+        if target in destinations:
+            input_error(f"{destinations[target]} 和 {source} 的导出位置相同：{target}。请分别导出并使用不同文件名。")
+        destinations[target] = source
+    if set(destinations).intersection(sources):
+        input_error("导出位置与输入文件相同，请选择其他文件名。")
+    if __package__:
+        from .sewing_feedback import batch_overview, dialog_summary, summarize
+    elif __name__ == "__main__":
+        from sewing_feedback import batch_overview, dialog_summary, summarize
+    else:
+        from scripts.illustrator.sewing_feedback import batch_overview, dialog_summary, summarize
+
+    results = []
+    for target, source in destinations.items():
         replaced = target.exists()
+        feedback = {}
         try:
-            output = convert_file(source, args.output, args.front, args.scale,
-                                  overwrite=not args.no_overwrite)
+            output = convert_file(source, target, args.front, args.scale,
+                                  overwrite=not args.no_overwrite, compact=compact, feedback=feedback,
+                                  confirm_trial=(lambda changes: True) if args.trial_cap else (ask_trial if interactive else None),
+                                  ai_model=ai_model, editor=editor, manual=args.pair, board=args.board)
         except (ValueError, OSError, ET.ParseError) as error:
             results.append(dict(source=str(source), status="failed", error=str(error)))
             print(f"FAILED {source.name}: {error}", flush=True)
         else:
             results.append(dict(source=str(source), status="replaced" if replaced else "created",
                                 output=str(output)))
+            groups = ET.parse(output).getroot()
+            panels, seams, hems = (len(g) for g in groups)
+            if feedback:
+                details = summarize(feedback, groups[1], output, groups=groups, overwrite=not args.no_overwrite)
+                results[-1]["feedback"] = feedback
+                print(details, flush=True)
             print(f"{'Replaced' if replaced else 'Created'} {output}: "
-                  "3 PANEL, 4 SEAM (2 pairs), 4 HEM", flush=True)
+                  f"{panels} PANEL, {seams} SEAM ({seams//2} pairs), {hems} HEM", flush=True)
     if len(sources) > 1:
-        OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-        report = OUTPUT_DIR / "batch_report.json"
+        output_dir.mkdir(parents=True, exist_ok=True)
+        report = output_dir / "batch_report.json"
         report.write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
         print(f"Report: {report}")
+        if any("feedback" in r for r in results):
+            try:
+                report = batch_overview(results, output_dir)
+                print(f"Report: {report}")
+            except OSError as error:
+                print(f"批量 HTML 未保存，{error}")
     failed = sum(r["status"] == "failed" for r in results)
     print(f"Created {len(results)-failed}/{len(results)}; failed {failed}")
+    if interactive:
+        from tkinter import messagebox
+        if len(results) == 1:
+            result = results[0]
+            folder = next(iter(destinations)).parent
+            if failed:
+                title = "导出失败"
+                summary = f"{Path(result['source']).name}\n\n原因：{result['error']}"
+            else:
+                title = "导出成功"
+                summary = Path(result["output"]).name + "\n"
+                if feedback:
+                    summary += dialog_summary(feedback)
+                    if feedback["warnings"]:
+                        title = "导出成功，请核对"
+                else:
+                    summary += f"{panels} 块裁片，{seams//2} 对缝线，{hems} 条下摆线"
+        else:
+            folder = report.parent.resolve()
+            title = "批量导出有失败项" if failed else "批量导出成功"
+            summary = f"成功 {len(results)-failed} 个，失败 {failed} 个。\n报告：{report.name}"
+            if failed:
+                first = next(r for r in results if r["status"] == "failed")
+                summary += f"\n\n{Path(first['source']).name}\n原因：{first['error']}"
+            metrics = [r["feedback"] for r in results if "feedback" in r]
+            if metrics:
+                adjusted = sum(bool(m["ai_plan"]["edits"]) if "ai_plan" in m else m["inset"] != 0
+                               for m in metrics)
+                summary += (f"\n自适应调整 {adjusted} 个，"
+                            f"待核对 {sum(bool(m['warnings']) for m in metrics)} 个。")
+        if not folder.is_dir():
+            messagebox.showerror(title, summary)
+        elif messagebox.askyesno(title, summary + "\n\n是否打开输出目录？",
+                                 icon="error" if failed else "info", default="no"):
+            try:
+                if os.name == "nt":
+                    os.startfile(folder)
+                else:
+                    subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(folder)])
+            except OSError as error:
+                messagebox.showerror("无法打开输出目录", f"{folder}\n\n原因：{error}")
     if failed:
         parser.exit(1)
 

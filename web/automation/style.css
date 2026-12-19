@@ -1,0 +1,779 @@
+* {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+:root {
+  --bg: #f1f4f9;
+  --card: #fff;
+  --head: #f7f9fc;
+  --ink: #162539;
+  --muted: #586b85;
+  --line: #dce3ed;
+  --light: #eaf1ff;
+  --accent: #215bd1;
+  --brand: #295fe1;
+  --bar: #121f33;
+  --shadow: 0 10px 36px #10264a1c, 0 1px 4px #10264a12;
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  --bg: #0e141e;
+  --card: #161f2d;
+  --head: #1d2a3d;
+  --ink: #eef4ff;
+  --muted: #adbed6;
+  --line: #33435a;
+  --light: #213963;
+  --accent: #91baff;
+  --bar: #1e2b3f;
+  color-scheme: dark;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font:
+    14px/1.5 "Segoe UI",
+    "Microsoft YaHei UI",
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+button,
+select,
+input,
+summary {
+  font: inherit;
+  color: inherit;
+  max-width: 100%;
+}
+button,
+input,
+select,
+#more summary {
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  border-radius: 8px;
+}
+button,
+summary,
+select,
+input[type="checkbox"] {
+  cursor: pointer;
+}
+button:hover,
+a:hover,
+summary:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  vertical-align: middle;
+  accent-color: var(--brand);
+  margin: 0 6px 0 0;
+  flex-shrink: 0;
+}
+input[type="search"] {
+  width: 300px;
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.primary,
+.active,
+.primary:hover {
+  color: white;
+  background: var(--brand);
+  border-color: transparent;
+}
+header,
+nav,
+.brand,
+.actions,
+.tools,
+.runbar,
+.links,
+.metrics,
+.jobhead,
+#overview,
+#pages,
+#assetPages,
+#jobPages {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+header {
+  margin: 16px 24px;
+  background: var(--bar);
+  color: #f4f8ff;
+  border-radius: 32px;
+  padding: 10px 16px;
+  min-height: 58px;
+  box-shadow: 0 6px 18px #0a1c3924;
+  justify-content: space-between;
+  position: relative;
+  z-index: 5;
+}
+.brand {
+  margin-left: 6px;
+  gap: 10px;
+}
+.brand svg {
+  color: #9bbdff;
+}
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+h1 {
+  font-size: 22px;
+  letter-spacing: 0.02em;
+}
+h2 {
+  font-size: 16px;
+  line-height: 1.45;
+}
+header button,
+header #more summary {
+  height: 37px;
+  color: inherit;
+  background: transparent;
+  border-color: #ffffff38;
+  border-radius: 22px;
+  white-space: nowrap;
+}
+nav button {
+  border-color: transparent;
+  font-weight: 500;
+  color: #c0cce0;
+  padding: 0 18px;
+}
+nav button.active,
+header button:hover,
+header summary:hover {
+  background: #ffffff1c;
+  color: white;
+}
+nav button.active {
+  background: white;
+  color: #172b47;
+  font-weight: 600;
+}
+#theme {
+  font-size: 20px;
+  width: 37px;
+  padding: 0;
+}
+#more {
+  position: relative;
+}
+#more summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+}
+.menu {
+  position: absolute;
+  right: 0;
+  top: 45px;
+  min-width: 226px;
+  padding: 8px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+  color: var(--ink);
+}
+.menu button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  border-radius: 8px;
+}
+.menu button:hover {
+  background: var(--light);
+  color: var(--accent);
+}
+.menu small {
+  display: block;
+  padding: 8px;
+}
+.menu hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+main {
+  margin: 0 24px 24px;
+}
+.tools,
+#overview,
+#sources {
+  margin-bottom: 12px;
+}
+.push {
+  flex: 1;
+}
+a {
+  color: var(--accent);
+  text-decoration: none;
+}
+a:hover {
+  text-decoration: underline;
+}
+small,
+.tools span,
+#overview,
+#sources,
+#summary,
+#pages,
+#assetPages,
+#jobPages,
+details:not(#more) {
+  color: var(--muted);
+  font-size: 13px;
+}
+.work,
+.layout {
+  display: grid;
+  grid-template-columns: clamp(300px, 26vw, 405px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.layout {
+  grid-template-columns: 285px minmax(0, 1fr);
+}
+article,
+aside,
+.scroll {
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  min-width: 0;
+  overflow: hidden;
+}
+aside {
+  padding: 16px;
+}
+#directory {
+  padding: 0;
+  position: sticky;
+  top: 12px;
+}
+#directory h2 {
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--line);
+}
+#directory h2 small {
+  float: right;
+}
+#jobs {
+  max-height: calc(100dvh - 274px);
+  overflow: auto;
+  min-height: 100px;
+}
+.task {
+  display: grid;
+  gap: 4px;
+  text-align: left;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  width: 100%;
+  padding: 12px 16px;
+  height: auto;
+}
+.task strong,
+.task span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.task > span {
+  font-size: 13px;
+  color: var(--muted);
+}
+.task small {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+.task:hover {
+  background: var(--head);
+}
+.task[aria-pressed="true"] {
+  background: var(--light);
+  box-shadow: inset 3px 0 var(--accent);
+  color: var(--accent);
+}
+.task:focus-visible {
+  outline-offset: -3px;
+}
+.good,
+.warn,
+.bad {
+  font-size: 12px;
+  border-radius: 6px;
+  padding: 2px 7px;
+  display: inline-block;
+}
+.good {
+  background: #e0f4ec;
+  color: #06634b;
+}
+.warn {
+  background: #fff1ce;
+  color: #835308;
+}
+.bad {
+  background: #ffe8e5;
+  color: #9e3028;
+}
+.bad:empty,
+.warn:empty {
+  display: none;
+}
+.jobhead,
+.metrics {
+  justify-content: space-between;
+  padding: 12px 16px;
+  overflow-wrap: anywhere;
+}
+.jobhead h2 {
+  margin-bottom: 4px;
+}
+.links {
+  gap: 14px;
+  font-size: 13px;
+}
+.metrics {
+  padding: 8px 16px;
+  background: var(--head);
+  border-block: 1px solid var(--line);
+  color: var(--muted);
+  justify-content: flex-start;
+  gap: 16px;
+  font-size: 13px;
+}
+.metrics span:first-child {
+  font-weight: 600;
+  color: var(--accent);
+}
+.metrics b {
+  color: var(--ink);
+  font-size: 14px;
+}
+#enlarge {
+  margin-left: auto;
+  height: 29px;
+}
+.plateButton {
+  display: block;
+  background: white;
+  height: auto;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  cursor: zoom-in;
+}
+.plateButton img {
+  max-height: max(600px, calc(100dvh - 284px));
+  object-fit: contain;
+}
+img {
+  display: block;
+  width: 100%;
+}
+.empty {
+  padding: 36px;
+  text-align: center;
+  color: var(--muted);
+}
+#zoom {
+  width: 96vw;
+  height: 94dvh;
+  max-width: none;
+  max-height: none;
+  margin: auto;
+  background: #fff;
+  border-radius: 12px;
+}
+#zoomClose {
+  position: sticky;
+  top: 10px;
+  float: right;
+  right: 10px;
+  z-index: 2;
+}
+#full {
+  min-width: 1350px;
+  clear: both;
+}
+aside > input,
+aside > label,
+aside > button {
+  display: block;
+  margin: 10px 0;
+  width: 100%;
+}
+#patterns {
+  max-height: 62vh;
+  overflow: auto;
+}
+.pat {
+  display: flex;
+  align-items: start;
+  padding: 9px 3px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  border-top: 1px solid var(--line);
+}
+.pat input {
+  margin-top: 3px;
+}
+.runbar,
+article > details,
+#pages,
+#jobPages,
+#assetPages {
+  padding: 12px 16px;
+}
+.runbar > div {
+  flex: 1;
+  min-width: 180px;
+  overflow-wrap: anywhere;
+}
+.scroll {
+  overflow: auto;
+}
+article .scroll {
+  border-inline: 0;
+  border-radius: 0;
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+  text-align: left;
+  font-size: 13px;
+}
+td,
+th {
+  padding: 5px 10px;
+  height: 32px;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--line);
+  max-width: 300px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+th {
+  background: var(--head);
+  color: var(--muted);
+  font-weight: 600;
+}
+#cars td:nth-child(3),
+#setup th:nth-child(3) {
+  text-align: right;
+}
+#cars td {
+  max-width: 210px;
+}
+tbody tr {
+  cursor: pointer;
+}
+tbody tr:hover,
+tbody tr:focus,
+tr:has(:checked),
+.pat:has(:checked),
+.options label:has(:checked) {
+  background: var(--light);
+}
+#jobPages {
+  justify-content: center;
+}
+#jobPages button {
+  height: 28px;
+  padding: 0 7px;
+}
+dialog {
+  position: fixed;
+  inset: 0 0 0 auto;
+  margin: 0;
+  width: min(720px, 100%);
+  max-width: 100%;
+  height: 100dvh;
+  max-height: 100dvh;
+  border: 0;
+  padding: 0;
+  color: var(--ink);
+  background: var(--card);
+}
+dialog::backdrop {
+  background: #0f203c73;
+}
+#inside {
+  padding: 22px;
+  min-height: 100%;
+  overflow-wrap: anywhere;
+}
+#inside p,
+#inside select,
+#inside h3,
+#inside img {
+  margin: 10px 0;
+}
+#inside select {
+  width: 100%;
+}
+#inside a {
+  margin-right: 10px;
+}
+pre,
+#issues {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 14px;
+  background: var(--head);
+  font-size: 13px;
+}
+.options {
+  max-height: 200px;
+  overflow: auto;
+  margin: 8px 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.options label {
+  display: block;
+  padding: 7px;
+  border-bottom: 1px solid var(--line);
+}
+.narrow,
+iframe {
+  width: 100%;
+}
+iframe {
+  height: 62vh;
+  border: 0;
+}
+.sticky {
+  position: sticky;
+  bottom: 0;
+  padding: 9px;
+  background: var(--card);
+  border-top: 1px solid var(--line);
+}
+.patternPreview {
+  max-height: 62vh;
+  object-fit: contain;
+  background: white;
+}
+#toast {
+  position: fixed;
+  bottom: 86px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--bar);
+  color: white;
+  box-shadow: var(--shadow);
+  border-radius: 12px;
+  padding: 12px 18px;
+  z-index: 10;
+}
+@media (max-width: 1000px) {
+  header {
+    border-radius: 18px;
+  }
+  nav button {
+    padding: 0 9px;
+  }
+  .work {
+    grid-template-columns: 280px minmax(0, 1fr);
+  }
+  .metrics {
+    gap: 8px;
+  }
+  .layout {
+    grid-template-columns: 230px minmax(0, 1fr);
+  }
+}
+@media (max-width: 760px) {
+  header {
+    margin: 12px 16px;
+    padding: 8px 10px;
+    border-radius: 18px;
+  }
+  h1 {
+    font-size: 18px;
+  }
+  .brand svg {
+    display: none;
+  }
+  .actions {
+    gap: 5px;
+  }
+  .actions button,
+  #more summary {
+    font-size: 12px;
+    padding: 0 8px;
+  }
+  nav {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    display: flex;
+    justify-content: space-evenly;
+    gap: 4px;
+    flex-wrap: nowrap;
+    padding: 10px 5px calc(10px + env(safe-area-inset-bottom));
+    background: var(--bar);
+  }
+  nav button {
+    font-size: 13px;
+    flex: 1;
+  }
+  main {
+    margin: 0 16px;
+    padding-bottom: 78px;
+  }
+  .work,
+  .layout {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  #directory {
+    position: static;
+  }
+  #directory h2 {
+    padding: 8px 12px;
+  }
+  #jobs {
+    display: flex;
+    overflow-x: auto;
+    min-height: 0;
+    scroll-snap-type: x proximity;
+  }
+  .task {
+    min-width: 76%;
+    scroll-snap-align: start;
+    padding: 10px 12px;
+  }
+  #patterns {
+    max-height: 210px;
+  }
+  .tools input[type="search"] {
+    width: 100%;
+  }
+  .tools button,
+  .tools select {
+    padding-inline: 8px;
+    font-size: 13px;
+  }
+  .tools {
+    gap: 6px;
+  }
+  .push {
+    display: none;
+  }
+  .jobhead,
+  .metrics {
+    padding: 10px 12px;
+  }
+  .links {
+    gap: 9px;
+  }
+  .jobhead small {
+    font-size: 12px;
+  }
+  .plateButton img {
+    max-height: none;
+  }
+  .metrics {
+    gap: 6px 12px;
+  }
+  .metrics small {
+    flex-basis: 58%;
+  }
+  #drawer {
+    height: 90dvh;
+    top: auto;
+    border-radius: 18px 18px 0 0;
+  }
+  #inside {
+    padding: 16px;
+  }
+  #zoom {
+    width: 100vw;
+    height: 94dvh;
+    inset: auto 0 0 0;
+  }
+  #full {
+    min-width: 850px;
+  }
+}
+@media (max-width: 760px) {
+  #tasks .tools input[type="search"] {
+    width: auto;
+    min-width: 0;
+    flex: 1;
+  }
+  #taskCount {
+    display: none;
+  }
+  #tasks .tools .push {
+    display: block;
+    flex-basis: 100%;
+    height: 0;
+    margin: -3px 0;
+  }
+  #tasks .tools button {
+    flex: 1 0 auto;
+  }
+  .task {
+    min-width: 88%;
+  }
+  #directory h2 {
+    display: none;
+  }
+  #jobInfo .links {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .metrics span:first-child {
+    width: auto;
+  }
+  .metrics small {
+    flex-basis: auto;
+  }
+  .metrics #enlarge {
+    padding: 0 6px;
+  }
+}
+
+.thumb {float:left;width:92px;height:44px;object-fit:contain;margin-right:10px}
+.vehicleView {display:block;max-width:100%;background:var(--head);border-radius:8px}
+#sfForm label {display:block;margin:16px 0 8px}
+#sfForm input:not([type=checkbox]),#sfForm select {display:block;width:100%;margin:6px 0}
+#sfCar {height:190px;padding:4px}
+#sfCar option {padding:5px}
+#cars td:nth-child(2) {min-width:254px}
+@media(max-width:760px){#drawer{width:94vw}.thumb{width:74px}#cars td:nth-child(2){min-width:196px}}

@@ -11,7 +11,12 @@ class ProjectLayoutTests(unittest.TestCase):
     def test_required_directories_exist(self) -> None:
         required = (
             "config/cloth",
-            "illustrator/export",
+            "AI",
+            "PDF",
+            "SVG/原始版型",
+            "SVG/缝纫版型",
+            "SVG/示例",
+            "SVG/视图",
             "blender",
             "scripts/illustrator",
             "scripts/blender",
@@ -25,8 +30,8 @@ class ProjectLayoutTests(unittest.TestCase):
             with self.subTest(path=relative_path):
                 self.assertTrue((PROJECT_ROOT / relative_path).is_dir())
 
-    def test_business_scripts_are_not_loose_in_project_root(self) -> None:
-        self.assertEqual(list(PROJECT_ROOT.glob("*.py")), [])
+    def test_root_exposes_svg_optimizer(self) -> None:
+        self.assertEqual({p.name for p in PROJECT_ROOT.glob("*.py")}, {"optimize_svg.py", "export_ai_pdf.py"})
 
     def test_required_entry_documents_exist(self) -> None:
         self.assertTrue((PROJECT_ROOT / "README.md").is_file())

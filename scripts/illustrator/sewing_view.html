@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>__TITLE__ · 缝合图</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:15px/1.55 "Microsoft YaHei",sans-serif;color:#183345}
+header,footer,nav{display:flex;align-items:center;flex-wrap:wrap;gap:10px 22px}
+header,footer{padding:14px 3vw}header{border-bottom:1px solid #dae3e9;justify-content:space-between}
+h1{font-size:20px;margin:0;overflow-wrap:anywhere}small{font-size:14px;color:#566f80}
+button,select{font:inherit;background:white;color:inherit;border:1px solid #bdcdd6;border-radius:7px;padding:6px 11px;cursor:pointer}
+button:hover,button[aria-pressed=true]{background:#e4f3f2;color:#06685e}
+nav{gap:8px}#alert{color:#994312;background:#fff4e6;text-align:center;padding:6px;font-size:14px}
+main{background:radial-gradient(#d9e3e9 .8px,transparent 1px) 0 0/18px 18px,#f7fafc}
+svg{display:block;width:100%;height:max(420px,calc(100dvh - 191px));touch-action:manipulation}
+path,line{vector-effect:non-scaling-stroke;stroke-linejoin:round;stroke-linecap:round}
+.panel{fill:#fff;stroke:#93aaba;stroke-width:1.5}.cloth{fill:#e1eaf0}
+text{font-weight:600;pointer-events:none;text-anchor:middle;dominant-baseline:central;fill:#29475b;paint-order:stroke;stroke:#f7fafc;stroke-width:.28em;stroke-linejoin:round}
+.side{color:#008875}.join{color:#3366cb}.crescent{color:#9c4ec1}.review{color:#ce382a}
+.edge{stroke:currentColor;stroke-width:3;fill:none;pointer-events:none}
+.hit{stroke:transparent;stroke-width:13;fill:none;cursor:pointer;pointer-events:stroke}
+.dim{opacity:.13}.chosen .edge{stroke-width:5}.guide{pointer-events:none}
+footer{justify-content:center;border-top:1px solid #dae3e9;font-size:14px}footer span:before{content:"";display:inline-block;width:23px;border-top:4px solid;margin:0 7px 4px 0}
+#note{min-height:39px;text-align:center;padding:7px 12px;background:#e9f2f6;font-weight:600}
+@media(max-width:650px){header{padding:9px 13px;gap:8px}h1{font-size:17px}svg{height:55vh;min-height:280px}footer{gap:4px 15px}button,select{font-size:14px}main{overflow:auto}}
+</style>
+<header><h1>__TITLE__ <small>缝合图</small></h1>
+<nav><select id="pick" aria-label="查看配对缝线"><option value="">全部缝线</option></select>
+<button id="change" aria-pressed="false">对比原轮廓</button><button id="reset">复位</button></nav></header>
+<div id="alert" hidden></div>
+<main><svg id="map" xmlns="http://www.w3.org/2000/svg" aria-label="裁片缝合示意图"></svg></main>
+<div id="note" aria-live="polite"></div>
+<footer></footer>
+<script>
+const data=__DRAWING__;
+const $=s=>document.querySelector(s), map=$('#map'),pick=$('#pick'),note=$('#note'),change=$('#change');
+function node(tag,attrs={},parent=map){
+ const e=document.createElementNS(map.namespaceURI,tag);
+ for(const [key,val] of Object.entries(attrs))e.setAttribute(key,val);
+ parent.append(e);return e
+}
+const boxes={},groups=[],names={CENTER:'顶片',UPPERWHITE:'上侧白片',LOWERWHITE:'下侧白片',UPPERGREY:'上侧灰片',LOWERGREY:'下侧灰片',
+STRIPUPPER:'上插片',STRIPLOWER:'下插片',STRIPUPPER2:'左上插片',STRIPLOWER2:'左下插片'};
+for(const [key,d] of Object.entries(data.panels)){
+ const e=node('path',{d,class:'panel '+(/GREY|CENTER|STRIP/.test(key)?'cloth':'')});
+ const b=e.getBBox();boxes[key]=b;
+ if(/END/.test(key)) names[key]=(key.startsWith('LEFT')?'左':'右')+((d.match(/C/g)||[]).length===2&&(d.match(/L/g)||[]).length===1?'月牙':'端片'+key.replace(/\D/g,''));
+}
+for(const p of data.pairs){
+ const g=node('g',{class:p.kind});groups.push(g);
+ for(const d of p.paths)node('path',{d,class:'edge'},g);
+ pick.add(new Option(p.id+'  '+p.owners.map(k=>names[k]||k).join(' ↔ '),p.id));
+}
+const box=map.getBBox(),u=Math.max(box.width/1100,box.height/660),font=18*u;
+const view=[box.x-90*u,box.y-55*u,box.width+180*u,box.height+110*u];
+map.setAttribute('viewBox',view.join(' '));
+const labels=node('g',{class:'guide'}),original=node('g',{class:'guide'}),link=node('g',{class:'guide'});
+function label(x,y,str,ratio=1,parent=labels){
+ const t=node('text',{x,y,'font-size':font*ratio},parent);t.textContent=str;return t
+}
+function mark(x,y,w,h){
+ node('rect',{x,y,width:w,height:h,stroke:'#bb560d','stroke-width':3*u,'stroke-dasharray':[8*u,6*u].join(' '),fill:'none'},original)
+}
+const middle=b=>b.x+b.width/2,level=b=>b.y+b.height/2;
+const offset=data.inset, cap=data.cap;
+for(const [key,b] of Object.entries(boxes)){
+ const x=middle(b),y=level(b);
+ if(key==='CENTER'){
+  label(x,y-(offset?18*u:0),'顶片',1.25);
+  if(offset){
+   label(x,y+21*u,(offset<0?'向左扩展 ':'向右缩短 ')+Math.abs(offset).toFixed(2)+' mm',1).style.fill='#ac510c';
+   mark(b.x-offset,b.y,b.width+offset,b.height)
+  }
+ }else if(key==='LOWERWHITE'||key==='UPPERWHITE'){
+  label(x,b.y+b.height*(key==='LOWERWHITE'?.72:.28),key==='LOWERWHITE'?'下侧片':'上侧片')
+ }else if(/END/.test(key)){
+  const cres=names[key].endsWith('月牙');
+  if(cres)label(x,b.y-63*u,names[key],.92);
+  else if(b.width>42*u)label(x,y,key.startsWith('LEFT')?'左端片':'右端片',.95).setAttribute('transform','rotate(-90 '+x+' '+y+')');
+  if(cap&&key===cap.owner){
+   mark(b.x,y-cap.before/2,b.width,cap.before);
+   label(x,b.y+b.height+35*u,'高度 '+(cap.after>cap.before?'+':'')+(cap.after-cap.before).toFixed(2)+' mm',.96).style.fill='#ac510c'
+  }
+ }
+}
+for(const k of data.moved){
+ const key=k.replaceAll('-','').toUpperCase();
+ if(data.panels[key])node('path',{d:data.panels[key],transform:'translate('+(-offset)+' 0)',stroke:'#bb560d','stroke-width':2,'stroke-dasharray':'6 4',fill:'none'},original)
+}
+original.style.display='none';change.hidden=!offset&&!cap;
+const legend={side:'侧片拼缝',join:'片间拼缝',crescent:'月牙连接',review:'需核对'};
+for(const [key,title] of Object.entries(legend))if(data.pairs.some(p=>p.kind===key)){
+ const s=document.createElement('span');s.className=key;s.textContent=title;$('footer').append(s)
+}
+const warning=$('#alert');
+if(data.warnings.length){
+ warning.hidden=false;warning.textContent=data.trial.length?'试缝版 · 裁剪前请核对尺寸'+(data.trial.some(s=>s.includes('合并'))?'，已合并重合端片':''):data.warnings[0];
+ if(data.warnings.length>1)warning.textContent+=' · 另有 '+(data.warnings.length-1)+' 项待核对';
+ warning.title=data.warnings.join('\n')
+}
+const hint='点选一条缝线，查看它与哪条边缝合';
+function focusPair(id){
+ const i=data.pairs.findIndex(p=>p.id===id);pick.value=id;link.replaceChildren();
+ groups.forEach((g,j)=>{g.classList.toggle('dim',i>=0&&i!==j);g.classList.toggle('chosen',j===i)});
+ labels.style.opacity=i<0?1:.23;
+ if(i<0){note.textContent=change.getAttribute('aria-pressed')==='true'?'橙色虚线表示调整前的轮廓':hint;return}
+ const p=data.pairs[i],paths=[...groups[i].querySelectorAll('.edge')];
+ note.textContent=p.id+'　'+p.owners.map(k=>names[k]||k).join(' ↔ ')+'　缝长差 '+p.gap.toFixed(2)+' mm';
+ const [a,b]=paths.map(e=>e.getPointAtLength(e.getTotalLength()/2));
+ node('line',{x1:a.x,y1:a.y,x2:b.x,y2:b.y,stroke:'#243849','stroke-width':1.6,'stroke-dasharray':'6 5'},link);
+ for(const q of [a,b])node('circle',{cx:q.x,cy:q.y,r:7*u,fill:'#203d55',stroke:'white','stroke-width':2*u},link)
+}
+for(const [i,p] of data.pairs.entries())for(const d of p.paths){
+ const hit=node('path',{d,class:'hit'},groups[i]);
+ hit.onclick=e=>{e.stopPropagation();focusPair(pick.value===p.id?'':p.id)}
+}
+pick.onchange=()=>focusPair(pick.value);
+function compare(on){original.style.display=on?'':'none';change.setAttribute('aria-pressed',String(on));change.textContent=on?'隐藏原轮廓':'对比原轮廓';focusPair('')}
+change.onclick=()=>compare(change.getAttribute('aria-pressed')!=='true');
+$('#reset').onclick=()=>compare(false);
+map.onclick=()=>focusPair('');
+document.onkeydown=e=>{if(e.key==='Escape')compare(false)};
+focusPair('')
+</script></html>

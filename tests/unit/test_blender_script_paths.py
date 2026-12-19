@@ -71,7 +71,8 @@ class BlenderScriptPathTests(unittest.TestCase):
 
     def test_standalone_workflow_embeds_current_sources(self) -> None:
         source = (BLENDER / "000_svg_to_cloth.py").read_text(encoding="utf-8")
-        for filename in ("001_remesh.py", "002_sew_from_svg.py", "003_cloth_setup.py"):
+        for filename in ("001_remesh.py", "002_sew_from_svg.py", "003_cloth_setup.py",
+                         "004_reconstructed_cloth.py"):
             with self.subTest(source=filename):
                 match = re.search(rf'"{re.escape(filename)}": "([^"\r\n]*)"', source)
                 self.assertIsNotNone(match)

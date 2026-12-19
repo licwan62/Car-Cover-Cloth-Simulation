@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  />
+  <link rel="icon" href="data:," />
+  <title>自动套车 · Simulator</title
+  ><link rel="stylesheet" href="style.css" />
+  <script>
+    if (location.port === "8764") location.replace("http://127.0.0.1:8765/");
+  </script>
+  <header>
+    <div class="brand">
+      <svg
+        viewBox="0 0 24 24"
+        width="24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.7"
+        stroke-linejoin="round"
+      >
+        <path
+          d="m3 10 2-5h14l2 5 1 2v6H2v-6l1-2zm0 0h18M5 14h3m8 0h3M4 18v3m16-3v3"
+        />
+      </svg>
+      <h1>自动套车</h1>
+    </div>
+    <nav id="tabs" aria-label="工作台"></nav>
+    <div class="actions">
+      <button id="scan">一键同步资料库</button
+      ><button id="theme" aria-label="切换明暗主题" title="切换明暗主题">
+        ◐
+      </button>
+      <details id="more">
+        <summary>更多 ▾</summary>
+        <div class="menu">
+          <button data-folder="models">打开模型文件夹</button
+          ><button data-folder="patterns">打开版型文件夹</button
+          ><button data-folder="pdf">打开 PDF 图纸文件夹</button
+          ><button data-folder="ai">打开 AI 母版文件夹</button>
+          <hr />
+          <button id="review">下载待核清单</button
+          ><button id="download">导出索引</button><small id="status"></small>
+        </div>
+      </details>
+    </div>
+  </header>
+  <main>
+    <section id="tasks">
+      <div class="tools">
+        <input
+          type="search"
+          id="jq"
+          aria-label="搜索任务"
+          placeholder="搜索车型、版型或任务编号"
+        /><select id="stateFilter" aria-label="任务状态">
+          <option value="">全部状态</option>
+          <option value="done">已完成</option>
+          <option value="active">排队及运行中</option>
+          <option value="failed">失败</option>
+          <option value="cancelled">已取消</option></select
+        ><span id="taskCount"></span>
+        <div class="push"></div>
+        <button data-folder="models">打开模型文件夹</button
+        ><button data-folder="patterns">打开版型文件夹</button
+        ><button id="newJob" class="primary">＋ 新建套车</button>
+      </div>
+      <div class="work">
+        <aside id="directory">
+          <h2>套车任务 <small id="taskTotal"></small></h2>
+          <div id="jobs"></div>
+          <div id="jobPages"></div>
+        </aside>
+        <article id="viewer">
+          <div id="jobInfo"></div>
+          <div id="plate"></div>
+        </article>
+      </div>
+    </section>
+    <section id="library" hidden>
+      <div class="tools">
+        <input
+          type="search"
+          id="aq"
+          placeholder="搜索图纸编号、版型名称或文件名"
+        /><select id="assetKind">
+          <option value="all">全部图纸</option>
+          <option>通用</option>
+          <option>定制</option>
+          <option>防冰雹</option>
+          <option>本地图纸</option>
+          <option value="svg">缝纫 SVG</option></select
+        ><label id="showOld"
+          ><input id="oldFiles" type="checkbox" />包含历史</label
+        ><label><input id="updatedOnly" type="checkbox" />最近同步有变化</label>
+      </div>
+      <div class="tools roots">
+        <button data-folder="patterns">打开版型文件夹</button
+        ><button data-folder="pdf">打开 PDF 图纸文件夹</button
+        ><button data-folder="ai">打开 AI 母版文件夹</button>
+      </div>
+      <p id="sources"></p>
+      <div class="scroll">
+        <table>
+          <thead id="assetHead"></thead>
+          <tbody id="assets"></tbody>
+        </table>
+      </div>
+      <div id="assetPages"></div>
+    </section>
+    <section id="setup" hidden>
+      <div id="overview"></div>
+      <div class="tools">
+        <input
+          type="search"
+          id="q"
+          placeholder="搜索整车、年份、长度或数据库编号"
+        /><select id="category"></select
+        ><select id="filter">
+          <option value="">全部匹配状态</option>
+          <option value="ready">可按关联运行</option>
+          <option value="vehicle">未关联车型</option><option value="audit">车型与规格待核</option><option value="decision">全部需选择</option>
+          <option>核对车型</option>
+          <option>核对图纸</option>
+          <option>核对缝纫版</option>
+          <option>缺少车型</option>
+          <option>缺少在用 SVG</option>
+          <option>缺少图纸</option>
+          <option>模型提示</option>
+          <option value="new">同步变更</option></select
+        ><button data-folder="models">打开模型文件夹</button
+        ><button id="importVehicle" class="primary">＋ Sketchfab 导入</button><button id="modelReview">车型待核 CSV</button><button id="choose">全选筛选结果</button
+        ><button id="clear">清空选择</button>
+      </div>
+      <div class="layout">
+        <aside>
+          <h2>缝纫版型 <small id="pc"></small></h2>
+          <button data-folder="patterns">打开版型文件夹</button>
+          <input id="pq" type="search" placeholder="搜索尺码、版本或文件夹" />
+          <label><input type="checkbox" id="archive" /> 包含历史版型</label>
+          <button id="auto">使用各车关联版型</button>
+          <div id="patterns"></div>
+        </aside>
+        <article>
+          <div class="runbar">
+            <div>
+              <strong id="count"></strong>
+              <div id="summary"></div>
+            </div>
+            <label><input id="flip" type="checkbox" /> 车头反转 180°</label>
+            <button id="run" class="primary">开始套车</button>
+          </div>
+          <div class="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th></th>
+                  <th>整车模型</th>
+                  <th>长 × 宽 × 高 / mm</th>
+                  <th>车型关联</th>
+                  <th>尺码</th>
+                  <th>登记图纸</th>
+                  <th>缝纫 SVG</th>
+                </tr>
+              </thead>
+              <tbody id="cars"></tbody>
+            </table>
+          </div>
+          <div id="pages"></div>
+          <details>
+            <summary id="issueCount"></summary>
+            <div id="issues"></div>
+          </details>
+        </article>
+      </div>
+    </section>
+  </main>
+  <dialog id="drawer"><div id="inside"></div></dialog>
+  <dialog id="zoom">
+    <button id="zoomClose">关闭</button><img id="full" alt="放大六视图" />
+  </dialog>
+  <div role="status" id="toast" hidden></div>
+  <script src="app.js"></script>
+</html>

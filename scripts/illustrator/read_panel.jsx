@@ -3,25 +3,39 @@
     var doc = null;
     var previous = app.documents.length ? app.activeDocument : null;
     try {
-        doc = app.open(new File(__SOURCE__));
-        var roots = [], panels = {}, expected = {PANEL_TOP: true, PANEL_LEFT: true, PANEL_RIGHT: true};
+        var previousInteraction = app.userInteractionLevel;
+        try {
+            app.userInteractionLevel = UserInteractionLevel.DONTDISPLAYALERTS;
+            doc = app.open(new File(__SOURCE__));
+        } finally {
+            app.userInteractionLevel = previousInteraction;
+        }
+        var roots = [], lines = [], patternLayers = [], panels = {}, expected = {PANEL_TOP: true, PANEL_LEFT: true, PANEL_RIGHT: true};
+        function isDimensions(item) {
+            return (item.typename === "Layer" || item.typename === "GroupItem") &&
+                /^\s*dimensions([-_ ]+\d+)?\s*$/i.test(item.name || "");
+        }
         function findLayers(container) {
             for (var i = 0; i < container.layers.length; i++) {
                 var layer = container.layers[i];
+                if (isDimensions(layer)) continue;
                 if (layer.name === "PANEL" || layer.name === "01_PANEL") roots.push(layer);
+                if (/^lines$/i.test(layer.name)) lines.push(layer);
+                if (layer.name === "Panels") patternLayers.push(layer);
                 findLayers(layer);
             }
         }
         findLayers(doc);
-        if (roots.length !== 1) throw Error("Expected exactly one PANEL (or 01_PANEL) layer; found " + roots.length);
         function children(item, callback) {
             var i;
             if (item.typename === "Layer") {
-                for (i = 0; i < item.layers.length; i++) callback(item.layers[i]);
+                for (i = 0; i < item.layers.length; i++) {
+                    if (!isDimensions(item.layers[i])) callback(item.layers[i]);
+                }
             }
             var items = item.typename === "CompoundPathItem" ? item.pathItems : item.pageItems;
             if (items) for (i = 0; i < items.length; i++) {
-                if (items[i].parent === item) callback(items[i]);
+                if (items[i].parent === item && !isDimensions(items[i])) callback(items[i]);
             }
         }
         function collect(item, paths) {
@@ -46,8 +60,42 @@
                 children(item, visit);
             }
         }
-        children(roots[0], visit);
-        var rect = doc.artboards[doc.artboards.getActiveArtboardIndex()].artboardRect;
+        var board = doc.artboards.getActiveArtboardIndex();
+        if (!roots.length && patternLayers.length === 1) {
+            var sewingBoards = [];
+            for (var n = 0; n < doc.artboards.length; n++) {
+                if (/^\s*(拼片|Pattern-pieces)\s*$/i.test(doc.artboards[n].name)) sewingBoards.push(n);
+            }
+            if (sewingBoards.length === 1) board = sewingBoards[0];
+            else if (sewingBoards.length > 1) throw Error("Multiple sewing artboards named 拼片 / Pattern-pieces");
+        }
+        // Many native files open on a dimension sheet. Prefer a unique
+        // cutting board, or the sole board containing the production paths.
+        var production = roots.length === 1 ? roots[0] :
+            patternLayers.length === 1 ? patternLayers[0] : lines.length === 1 ? lines[0] : null;
+        if (production && doc.artboards.length > 1 && !(sewingBoards && sewingBoards.length)) {
+            var counts = [], namedBoards = [];
+            for (var ib=0; ib<doc.artboards.length; ib++) {
+                counts.push(0);
+                if (/^\s*(拼片|版型|成品|Pattern-pieces)\s*$/i.test(doc.artboards[ib].name)) namedBoards.push(ib);
+            }
+            function countPath(it) {
+                if (it.typename === "GroupItem" || it.typename === "Layer") return children(it, countPath);
+                if (it.typename !== "PathItem" || it.guides || it.clipping || !it.closed) return;
+                var box = it.geometricBounds;
+                for (var k=0; k<counts.length; k++) {
+                    var area = doc.artboards[k].artboardRect;
+                    if (box[0]>=area[0]-.1 && box[1]<=area[1]+.1 &&
+                        box[2]<=area[2]+.1 && box[3]>=area[3]-.1) counts[k]++;
+                }
+            }
+            children(production, countPath);
+            var matching = [];
+            for (var ix=0; ix<counts.length; ix++) if (counts[ix]>=2) matching.push(ix);
+            if (namedBoards.length===1 && counts[namedBoards[0]]>=2) board=namedBoards[0];
+            else if (matching.length===1) board=matching[0];
+        }
+        var rect = doc.artboards[board].artboardRect;
         var width = rect[2] - rect[0], height = rect[1] - rect[3];
         var scale = Number(doc.scaleFactor) || 1;
         function point(p) { return (p[0] - rect[0]) + "," + (rect[1] - p[1]); }
@@ -60,20 +108,93 @@
         var widthMM = width * scale * 25.4 / 72;
         var heightMM = height * scale * 25.4 / 72;
         var xml = '<svg xmlns="http://www.w3.org/2000/svg" width="' + widthMM + 'mm" height="' + heightMM + 'mm" viewBox="0 0 ' + width + ' ' + height + '">';
-        var names = ["PANEL_TOP", "PANEL_LEFT", "PANEL_RIGHT"];
-        for (var k = 0; k < names.length; k++) {
-            var name = names[k], path = panels[name];
-            if (!path) throw Error("Missing " + name + " under PANEL");
+        function pathData(path) {
             var points = path.pathPoints;
-            if (points.length < 3) throw Error("Degenerate " + name);
+            if (points.length < 2) throw Error("Degenerate " + path.name);
             var data = "M" + point(points[0].anchor);
             for (var j = 0; j < points.length; j++) {
                 var a = points[j], b = points[(j+1)%points.length];
                 if (same(a.anchor, a.rightDirection) && same(b.anchor, b.leftDirection)) data += " L" + point(b.anchor);
                 else data += " C" + point(a.rightDirection) + " " + point(b.leftDirection) + " " + point(b.anchor);
             }
-            xml += '<path id="' + name + '" d="' + data + ' Z"/>';
+            return data + " Z";
         }
+        function paint(path) {
+            if (!path.filled || path.opacity === 0) return "none";
+            var c = path.fillColor, rgb;
+            if (c.typename === "RGBColor") rgb = [c.red, c.green, c.blue];
+            else if (c.typename === "CMYKColor") rgb = app.convertSampleColor(ImageColorSpace.CMYK,
+                [c.cyan, c.magenta, c.yellow, c.black], ImageColorSpace.RGB, ColorConvertPurpose.defaultpurpose);
+            else if (c.typename === "GrayColor") rgb = app.convertSampleColor(ImageColorSpace.GrayScale,
+                [c.gray], ImageColorSpace.RGB, ColorConvertPurpose.defaultpurpose);
+            else throw Error("Unsupported fabric fill: " + c.typename);
+            return "rgb(" + rgb.join(",") + ")";
+        }
+        function writePiece(item) {
+            if (item.hidden || item.opacity === 0 || item.typename === "TextFrame") return;
+            if (item.typename === "GroupItem" && !item.clipped) children(item, writePiece);
+            else if (item.typename === "PathItem") {
+                if (item.guides || !item.closed) return;
+                if (item.clipping) throw Error("Clipping path in Pattern-pieces");
+                xml += '<path fill="' + paint(item) + '" d="' + pathData(item) + '"/>';
+            } else if (item.typename === "CompoundPathItem") {
+                var parts = [];
+                for (var i = 0; i < item.pathItems.length; i++) {
+                    if (!item.pathItems[i].closed) throw Error("Open compound path in Pattern-pieces");
+                    parts.push(pathData(item.pathItems[i]));
+                }
+                if (parts.length) xml += '<path fill="' + paint(item.pathItems[0]) + '" d="' + parts.join(" ") + '"/>';
+            } else throw Error("Unsupported Pattern-pieces item: " + item.typename);
+        }
+        // Anonymous panels are still useful. Restrict fallback to one
+        // drawing layer and board, never combine independent artboards.
+        function onBoard(item) {
+            if (item.typename === "Layer" || (item.typename === "GroupItem" && !item.clipped)) {
+                children(item, onBoard);
+                return;
+            }
+            if (item.typename !== "PathItem" && item.typename !== "CompoundPathItem") return;
+            var bounds = item.geometricBounds;
+            if (bounds[0] >= rect[0] - 0.1 && bounds[1] <= rect[1] + 0.1 &&
+                bounds[2] <= rect[2] + 0.1 && bounds[3] >= rect[3] - 0.1) writePiece(item);
+        }
+        if (roots.length === 1) {
+            var named = true;
+            try { children(roots[0], visit); } catch (e) { named = false; }
+            if (named && panels.PANEL_TOP && panels.PANEL_LEFT && panels.PANEL_RIGHT) {
+                var names = ["PANEL_TOP", "PANEL_LEFT", "PANEL_RIGHT"];
+                for (var k = 0; k < names.length; k++) {
+                    var name = names[k], path = panels[name];
+                    if (path.pathPoints.length < 3) throw Error("Degenerate " + name);
+                    xml += '<path id="' + name + '" d="' + pathData(path) + '"/>';
+                }
+            } else onBoard(roots[0]);
+        } else if (!roots.length && !patternLayers.length && lines.length === 1) {
+            onBoard(lines[0]);
+        } else if (!roots.length && patternLayers.length === 1) {
+            // Copies on other artboards may represent different layouts of the same cover.
+            var groups = [];
+            function findPattern(item) {
+                if (item.typename !== "GroupItem" && item.typename !== "Layer") return;
+                if (item.hidden || (item.typename === "Layer" && !item.visible)) return;
+                if (item.typename === "GroupItem" && item.name === "Pattern-pieces") {
+                    var box = item.geometricBounds;
+                    if (box[0] >= rect[0] - 0.01 && box[1] <= rect[1] + 0.01 &&
+                        box[2] <= rect[2] + 0.01 && box[3] >= rect[3] - 0.01) groups.push(item);
+                } else children(item, findPattern);
+            }
+            children(patternLayers[0], findPattern);
+            if (!groups.length) onBoard(patternLayers[0]);
+            else if (groups.length !== 1) throw Error("Expected one complete Pattern-pieces group on artboard " + doc.artboards[board].name + "; found " + groups.length);
+            if (groups.length === 1) {
+            xml += '<g id="Pattern-pieces">';
+            writePiece(groups[0]);
+            xml += '</g>';
+            }
+        } else {
+            throw Error("Expected one PANEL / 01_PANEL layer or a Panels layer containing Pattern-pieces");
+        }
+        if (xml.indexOf('<path ') < 0) throw Error('No closed panels on selected artboard');
         xml += '</svg>';
         var output = new File(__OUTPUT__);
         output.encoding = "UTF-8";

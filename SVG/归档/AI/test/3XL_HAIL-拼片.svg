@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg id="Panels" xmlns="http://www.w3.org/2000/svg" width="10000mm" height="7070mm" viewBox="0 0 2834.65 2004.09">
+  <g id="lower-side">
+    <path id="lower-white" d="M729.49,1718.01c0-118.62,25.72-198.84,56.03-223.94h1051.17c33.89,23.52,126.73,13.36,193.27,21.47,66.54,8.11,116.85,52.28,116.85,103.35v99.12H729.49Z" fill="#fff" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+    <path id="lower-grey" d="M785.51,1494.08c22.17-21.29,242.71-126.79,302.27-129.88,20.54-.52,10.36-.52,24.74-.52h421.23c30.81,0,75.99,15.98,115.01,32.47,41.08,14.43,73.94,35.05,98.58,51.54,26.7,16.49,61.61,30.92,89.34,46.39H785.51Z" fill="#c8c9c9" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+  </g>
+  <g id="lower-side-2" data-name="lower-side">
+    <path id="lower-white-2" data-name="lower-white" d="M729.49,286.08c0,118.62,25.72,198.84,56.03,223.94h1051.17c33.89-23.52,126.73-13.36,193.27-21.47,66.54-8.11,116.85-52.28,116.85-103.35v-99.12H729.49Z" fill="#fff" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+    <path id="lower-grey-2" data-name="lower-grey" d="M785.51,510.02c22.17,21.29,242.71,126.79,302.27,129.88,20.54.52,10.36.52,24.74.52h421.23c30.81,0,75.99-15.98,115.01-32.47,41.08-14.43,73.94-35.05,98.58-51.54,26.7-16.49,61.61-30.92,89.34-46.39H785.51Z" fill="#c8c9c9" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+  </g>
+  <g>
+    <path id="center" d="M730.79,800.79h1453.82v402.52H730.79v-402.52Z" fill="#c8c9c9" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+    <path id="strip-upper" d="M1617.68,797.71c52.96-22.45,246.8-51.02,283.46-51.02h283.46v51.02h-566.93Z" fill="#c8c9c9" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+    <path id="strip-lower" d="M1617.68,1206.39c52.96,22.45,246.8,51.02,283.46,51.02h283.46v-51.02h-566.93Z" fill="#c8c9c9" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+  </g>
+  <path id="right-end" d="M2210.54,749.44h156.3v504.57h-156.3v-504.57Z" fill="#fff" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+  <polygon points="574.2 782.22 467.81 775.28 467.81 1228.82 574.2 1221.87 680.41 1203.31 680.41 800.79 574.2 782.22" fill="#fff" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+</svg>

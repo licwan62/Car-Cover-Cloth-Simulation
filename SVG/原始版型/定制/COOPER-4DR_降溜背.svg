@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg id="PANEL" xmlns="http://www.w3.org/2000/svg" width="10000mm" height="7070.7mm" viewBox="0 0 2834.65 2004.29">
+  <rect id="PANEL_TOP" x="606.33" y="796.64" width="1617.45" height="411.02" fill="none" stroke="#39b54a" stroke-linecap="square" stroke-linejoin="round" stroke-width="3"/>
+  <path id="PANEL_RIGHT" d="M1984.25,1615.18H850.39s0-128.04,0-170.02c0-41.97,19.57-91.53,42.52-113.39,32.37-30.81,90.39-70.93,128.84-70.93,80.4,0,408.47,0,460.77,0,52.3,0,146.5,83.94,201.92,95.66,55.43,11.72,173.22,23.65,214.77,30.78,41.55,7.13,85.04,49.12,85.04,86.09,0,36.97,0,141.8,0,141.8Z" fill="none" stroke="#39b54a" stroke-linecap="square" stroke-linejoin="round" stroke-width="3"/>
+  <path id="PANEL_LEFT" d="M1984.25,389.11H850.39s0,128.04,0,170.02,19.57,91.53,42.52,113.39c32.37,30.81,90.39,70.93,128.84,70.93,80.4,0,408.47,0,460.77,0,52.3,0,146.5-83.94,201.92-95.66,55.43-11.72,173.22-23.65,214.77-30.78,41.55-7.13,85.04-49.12,85.04-86.09s0-141.8,0-141.8Z" fill="none" stroke="#39b54a" stroke-linecap="square" stroke-linejoin="round" stroke-width="3"/>
+</svg>

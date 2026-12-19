@@ -21,7 +21,7 @@ loads one by path when a config-driven wrapper needs its implementation.
 
 | Script | Responsibility | Notes |
 | --- | --- | --- |
-| `000_svg_to_cloth.py` | Import a semantic SVG and run the complete cloth pipeline | One file dialog; embeds `001`–`003` (generated, see below) |
+| `000_svg_to_cloth.py` | Import a semantic SVG for one or more vehicles | One file dialog, embeds `001`–`004` (generated, see below) |
 | `001_remesh.py` | Uniform sampling and constrained Delaunay cloth mesh | Embedded settings |
 | `002_sew_from_svg.py` | Build Sewing directly from a semantic SVG | Creates PANEL/SEAM/HEM and automatic A/B vertex groups, then arc-length-matched loose edges |
 | `003_cloth_setup.py` | Apply the self-contained cloth preset | Animated soft pin springs, object/self collision, and seam material |
@@ -29,7 +29,9 @@ loads one by path when a config-driven wrapper needs its implementation.
 | `101_reflective_strips.py` | Front and rear reflective-strip rectangles on PANEL_LEFT / PANEL_RIGHT | One `REFLECTIVE_CONFIG` dialog; each strip has its own settings and color; height measured from the local HEM |
 | `200_collision_exterior.py` | Exterior-only drape collider | Six-direction first-hit envelope, gap closing, cavity/island removal, closed-manifold validation |
 | `300_export_three_views.py` | Real-size three-view SVG/PNG export | Auxiliary reporting tool |
-| `301_export_six_views.py` | Four orthographic and four perspective views | Eight PNGs and an embedded SVG atlas |
+| `301_export_six_views.py` | Four orthographic and two underside views | Six PNGs and an embedded SVG atlas |
+| `302_export_current_view.py` | Actual-size orthographic material render from the current direction | Cycles, denoising and transparent PNG embedded in SVG |
+| `303_batch_six_views.py` | Select cloths by scene and name, then export six-view atlases | Requires Blender 5.2 with background GPU initialization. See [操作说明](../../README.md#303-批量六视图) |
 | `config_driven/000_repair_boundary.py` | Endpoint weld, small-gap bridge, boundary validation | Reads `boundary_repair` |
 | `config_driven/001_remesh.py` | Same meshing stage as `001_remesh.py` | Reads `cloth_mesh` |
 | `config_driven/002_sew_from_groups.py` | Create Sewing Springs from existing seam vertex groups | Semantic ID pairing, A/B direction, legacy pairs from `sewing` |
@@ -47,18 +49,41 @@ and `export_report`.
 
 ## Script organization
 
+303 uses `batch_views/snapshot.py` to capture one evaluated mesh pair at a time.
+For a different frame the batch takes one temporary save-copy of the project.
+Each worker appends only its scene, reads the bake or simulates from the start
+of the cache, and matches the vehicle again at the requested frame.
+The app timer in 303 advances `batch_views/job.py` while a separate Blender
+process runs `batch_views/worker.py` with automatic script execution disabled.
+The worker uses the 301 axes and shared `_fit_views.py` renderer. It verifies
+that the six SVG images match their PNGs, then creates and verifies a ZIP by
+default. The output name includes the frame number.
+The source Blender window must stay open. Run these checks from the repository root.
+
+```powershell
+python -m pytest tests/unit/test_batch_six_views.py
+blender --background --factory-startup --disable-autoexec -t 2 --python-exit-code 1 --python tests/blender/check_batch_six_views.py
+```
+
+For SVG seam pairing, edit `002_sew_from_svg.py` and run
+`python scripts/tools/build_svg_to_cloth.py` to refresh the standalone
+`000_svg_to_cloth.py`. Each stitch joins existing boundary vertices near
+the same fraction of the two seam lengths. A joins A and B joins B. If
+several sample positions snap to one vertex, the closest available pair
+wins. Curved panels can therefore have angled stitches in a side view.
+
 Add the project's `scripts` folder (not `scripts/blender`) to Blender
 **Preferences > File Paths > Script Directories** once per Blender version
-(3.6 or newer), save preferences and restart. Blender then searches only
-`scripts/modules` (added to `sys.path`), `scripts/addons` (registered add-ons)
-and `scripts/startup` (run at startup). It does not register or run the plain
-scripts in `scripts/blender/`; open those in the Text Editor and click
-**Run Script**. This project has no `addons` or `startup` content.
+(3.6 or newer), save preferences and restart. In any scene, choose a script
+from **3D Viewport → 车衣工具**. The startup menu reads the selected Python
+file from disk on each click. Edit it in your external editor, save, and click
+again. The complete SVG workflow is first. The remaining entries are grouped
+by function. New standalone scripts appear under **其他脚本**.
 
 - `scripts/blender/*.py` use embedded settings and run without project files,
   including when pasted into an unsaved Text block.
-- `scripts/blender/config_driven/*.py` read `config/*.json`. Open the saved file
-  from the project path, then Run Script. They import `project_config` and
+- `scripts/blender/config_driven/*.py` read `config/*.json`. Choose a script
+  marked **配置版** under **裁片与缝合**, **布料配置** or **车衣标记**. They import `project_config` and
   `seam_naming` from `scripts/modules`; they do not rely on `__file__`, which
   Blender sets to `<blend path>/<text name>` for Text blocks. Without the Script
   Directory they stop with `project_config not found`.
@@ -78,19 +103,30 @@ blender --background --factory-startup --python-exit-code 1 --python tests/blend
 
 ## 000: One-click SVG cloth workflow
 
-Open `000_svg_to_cloth.py` in Blender's Text Editor and click **Run Script**.
-Choose the semantic `_sewing.svg` file in the file dialog. The operator imports
-and joins only the curves inside the SVG `PANEL` group, creates the cloth mesh
-with `001_remesh.py`, generates semantic sewing from the same source file, and
-then applies `003_cloth_setup.py`. Existing vehicle Collision objects remain in
-the scene and are discovered by the cloth setup as usual. This is a single-file
+Choose **车衣工具 → SVG 一键生成车衣** to run the workflow with the current
+on-disk versions of stages 001–004.
+Choose one semantic `_sewing.svg` file. With multiple selected objects,
+**多选时批量套车** creates a separate cloth for each matching vehicle in the selection.
+A visible exterior proxy takes precedence over its source. Selecting both counts
+once. The active vehicle's cover is active afterwards and all new covers are
+selected. The default **仅碰撞当前车体** isolates each cover from the other cars.
+Unmatched objects are listed in the console. If no selected vehicle matches,
+batch placement stops. Turn off batch mode to use the original single-target search.
+
+In Python, `run_workflow(path, batch=True, fast=True)` returns a list for the
+selection. The default `run_workflow(path)` still returns one object.
+Three-panel imports run `001_remesh.py` and `002_sew_from_svg.py` once, then copy
+the folded mesh before fitting. Reconstructed patterns share the panel
+triangulation in `004_reconstructed_cloth.py`. Each result has its own mesh,
+groups, modifier stack and cache. The operator applies `003_cloth_setup.py`
+to all new covers together. This is a single-file
 standalone script: it can also be pasted into an unsaved Blender Text block and
 does not need access to the repository or neighboring Python files.
 
 `000_svg_to_cloth.py` is partly generated. Its sources of truth are
-`001_remesh.py`, `002_sew_from_svg.py` and `003_cloth_setup.py`; the operator
+`001_remesh.py`, `002_sew_from_svg.py`, `003_cloth_setup.py` and `004_reconstructed_cloth.py`; the operator
 code around `_EMBEDDED_SCRIPTS` is edited by hand. After changing any of the
-three sources, regenerate from the project root with a regular Python
+four sources, regenerate from the project root with a regular Python
 interpreter (not inside Blender) and commit both files:
 
 ```powershell
@@ -104,36 +140,57 @@ stale.
 
 Select the car-cover mesh before running `003_cloth_setup.py`. Selecting a
 collider as well is harmless because the cloth script recognizes and skips
-meshes with Collision physics. Collider activation does not depend on any
-collection name: every Mesh with a Collision modifier in the current scene
-participates, while objects that belong only to another scene do not. This
-makes switching scenes sufficient to switch vehicle colliders. If an older run
+meshes with Collision physics. Fitted multipanel covers use a single vehicle
+collection by default. Unbound covers and explicit full-scene mode include
+all collision meshes in the current scene. If an older run
 added Cloth to a collider, remove that Cloth modifier.
 
-The self-contained V28 cloth preset first samples a 75-frame free drape during
-setup, then returns to Scene Start for the guided replay. Frames 45-65 ramp
-soft pin spring forces on every semantic `HEM` / `HEM_*` vertex; frames 65-75
-hold the targets at one world-Z height. This corrects both left/right and
-front/rear target differences rather than just shifting two group averages.
-The default target is the global HEM mean at frame 45. Override
-`HEM_FEEDBACK_TARGET_Z` in metres to choose a specific plane.
+**整圈下摆加强下拉** defaults to on in both 000 and 003. Setup advances the
+scene once for the entire batch and reads each cover's four HEM groups before
+Weld at its own sample frame. It returns to Scene Start before installing
+the individual goals. Each cover's common goal is
+20 mm below the fifth percentile of the sampled heights, with a lower bound
+10 mm above the vehicle base. Each spring goal moves down by at most 230 mm.
+Points already below the goal stay at their sampled height. The cloth can
+still resist the pull, so the goal is an estimate and the final hem can vary.
 
-Each vertex target retains its sampled free-drape X/Y trajectory while Z moves
-smoothly toward the common plane. Soft pins can exert horizontal forces if the
-guided cloth departs from that trajectory; they are not Z-only constraints.
-`HEM_LEVEL_PIN_WEIGHT` defaults to 0.8. The setup rejects a target more than
-350 mm from any sampled HEM vertex at frame 45. Tiny initial HEM weights keep
-spring constraints available before the late acquisition. Roof pins retain
-their early hold/release schedule. Dynamic rest-mesh correction stays disabled.
-Vehicle collisions remain enabled, but exact final leveling depends on contact,
-pin weight and available cloth length. Inspect the final result before baking.
+With reinforced seams the script samples frame 10 and pulls over frames 8–13.
+Standard seams use frame 12 and a softer pull over frames 10–14 to allow more
+time for closure. These numbers assume Scene Start at 1. Setup skips the pull
+without a bound vehicle or a single identifiable collider. Rerun after moving
+the vehicle or changing the cut. Turn the option off or pass `hem_pull=False`
+to `run_workflow` to keep the original gravity, ballast and elastic bands alone.
 
-Free the old Cloth bake before setup and replay sequentially from Scene Start.
-Setup runs a full free simulation and stores one trajectory key per frame, so
-it costs time and memory on large meshes. Fixed Shape Keys and frame drivers
-avoid modifying geometry from simulation handlers. Weld and subdivision are
-only disabled temporarily while sampling, then their visibility is restored.
-Rerun setup after changing geometry or physical parameters.
+**加强拼片缝合** is on by default in 000 and 003 for reconstructed covers
+with a center panel fitted to a vehicle. The sewing force cap rises from
+4 to 32 by frame 6, then from 32 to 64 over frames 8–11 and stays at 64
+through the final frame. The hem contraction targets stay unchanged.
+From frame 12, the post-Cloth Weld merges only loose sewing edges up to
+50 mm (one nominal mesh interval). This leaves the solver cache intact. Wider gaps
+remain visible for inspection. Builds without loose-only Weld keep the
+original 6 mm radius. Frame numbers are relative to Scene Start at 1.
+
+For an existing cover, free its Cloth bake, return to Scene Start, select
+the cover and rerun 003. Play all 15 frames in sequence. To compare with
+the original 4 → 12 → 6 force schedule and 6 mm Weld, clear the cache and
+turn the option off. Three-panel and unbound covers keep those settings.
+
+The default animation spans 15 frames relative to Scene Start. Import the
+original semantic SVG, place the folded panels around the intended vehicle
+and replay sequentially from the start. TOP remains flat on import. Side
+panels drape under gravity as the sewing springs close. **车顶柔性防滑** tests
+two small patches near the center of the top piece. Only vertices within
+350 mm of the surface receive automatic grip, with weight 0.75 and at most
+35 mm forward travel. The targets settle to the collision clearance over
+frames 1–4. Unmatched points over a pickup bed drop freely. If both patches
+miss, only friction resists sliding. Manual pin groups retain their own
+schedule. Frame numbers here assume a start at frame 1.
+From frames 7–12 the 150 mm hem bands ramp to 32% target contraction at the
+ends and 14% on the sides. The importer inserts an interior cloth vertex in
+each triangle touching a hem. These extra particles provide distributed hem
+weight under scene gravity. Regenerate the mesh with `000_svg_to_cloth.py` to
+apply the weighting to an earlier export. When replacing a previous 48-frame mesh, regenerate the
+cloth from the SVG so the original panel geometry is used.
 
 Both `002_sew_from_svg.py` and the cloth setup preflight reject a vertex
 connected to more than two loose sewing edges. Such a many-to-one hub is a
@@ -148,7 +205,7 @@ is removed. The mirror pocket
 is a half ellipse, 430 mm along its straight bottom edge and 300 mm high, with
 a `<cloth> Mirror Label L/R` Text object below it recording its position and size.
 
-Artboard 1 of `illustrator/TESLA-MODELX.ai` places the center of the
+Artboard 1 of `AI/定制/TESLA-MODELX.ai` places the center of the
 rectangle enclosing the mirror-pocket half ellipse 1600 mm behind the front-bottom endpoint and 1020 mm
 above it. The left-side
 charge-port center is 340 mm from the rear-bottom endpoint and 820 mm above it.
@@ -185,10 +242,17 @@ rejected, and the cloth is left unchanged.
 ## 200: Exterior-only collision envelope
 
 Run `200_collision_exterior.py` in Blender's Text Editor in Object Mode,
-with the original vehicle meshes selected. The new `* Exterior Collision` mesh
-is selected on completion. Sources and their modifiers remain unchanged. If
-sources or older proxies already have Collision enabled, disable those colliders
-before simulating so the cloth only contacts the new shell.
+with the original vehicle meshes selected. In the dialog, optionally enable
+**自动识别并忽略外后视镜** (off by default, or `main(ignore_mirrors=True)`
+in Python). Align the vehicle length with world X or Y. The filter looks for
+one pair of short protrusions above the lower body and clips them to nearby
+door contours before remeshing. A single mirror, multiple candidates, or
+voxels larger than 80 mm leave the sampled envelope unchanged. Similar paired
+accessories can be mistaken for mirrors. Inspect the new wireframe before use.
+The new `* Exterior Collision` mesh
+is selected on completion. Sources and their modifiers remain unchanged.
+Use vehicle-only collision to avoid duplicate contacts. In full-scene mode,
+check whether the original and older proxies are also enabled.
 
 The script samples the closest evaluated surface from both ends of world X/Y/Z
 rays. It fills the spans between opposing exterior hits, closes small gaps, and
@@ -199,7 +263,11 @@ enclosed cavity surfaces and detached islands are removed. Output must pass
 closed-manifold and nonzero-volume checks before Collision is added.
 
 Defaults: `VOXEL_SIZE_MM=40`, `GAP_CLOSE_CELLS=1`, `TARGET_TRIANGLES=12000`,
-1 mm collision margin, double-sided collision. Millimetres respect the scene
+1 mm collision margin, double-sided collision. The local clearance control
+defaults to 6 mm. It lifts nearby shell patches before decimation, then reports
+source ray hits outside the final shell by more than 0.1 mm. This sampled
+check cannot guarantee continuous clearance or prevent cloth tunnelling.
+Set clearance to 0 to disable both correction and checking. Millimetres respect the scene
 unit scale. High-poly input is used for BVH queries without pre-decimation;
 grid and evaluated-triangle budgets reject excessive allocations. Reduce voxel
 size for finer features at greater processing/memory cost. The triangle target
@@ -213,14 +281,34 @@ smoothing can shift dimensions by roughly the sampling scale; source bounds
 are not forcibly restored. Inspect the result before baking, and use original
 geometry for fit measurements.
 
-## 301: Eight-view atlas
+## 300–302 fit inspection
+
+In Blender's GUI, activate the draped cover and keep the vehicle visible in the
+same viewport. The default fit mode uses `_fit_views.py` to draw the evaluated
+mesh at the current frame. The nearest unsigned distance to one visible vehicle
+mesh colors the wires from teal (10 mm or less) to violet (150 mm or more).
+Orange marks the hem. Height ranges use the lowest vehicle vertex as zero.
+In the LEFT plate, 300 and 301 render a snapshot of the evaluated cloth with
+Cycles and blend it with the vehicle using the same orthographic projection.
+Adjust **左侧车身透显** (default 60%) to check mirror and door alignment.
+Colored marks retain extra opacity. Other plates keep the diagnostic wires.
+Check the vehicle name on each plate. The distance does not detect penetration.
+300 shows left, front and rear. 301 adds right, elevated front-left and low
+rear-right. 302 uses the current orthographic framing. The file picker opens
+the completed folder by default. Disable fit inspection to use the original
+view presets described below.
+
+## 301: Six-view atlas without fit inspection
 
 In Object Mode, activate the cloth Mesh to highlight at the desired frame and run
 `301_export_six_views.py` in Blender's Text Editor. The script
-exports LEFT, FRONT, TOP, REAR, LEFT_FRONT, LEFT_REAR, RIGHT_FRONT and RIGHT_REAR
-PNGs plus a four-row, two-column SVG atlas named `<object>_EIGHT_VIEWS.svg`
-into `EIGHT_VIEWS/<object name>/` beside the saved blend file
-(Desktop for an unsaved file). Reruns overwrite the matching export files.
+exports LEFT/TOP, FRONT/REAR and RIGHT_FRONT/RIGHT_REAR
+as three paired rows in a two-column SVG atlas named `<object>_EIGHT_VIEWS.svg`
+into an object-named subfolder of the parent you choose before rendering.
+You can edit the subfolder name in the picker. The three-view exporter uses the
+same convention. Cancel the picker to exit. The PNG filenames include
+`THREE_VIEW` or `EIGHT_VIEWS` so both sets can share a folder. Reruns update
+matching files. Calling `export_views()` directly uses the original default folder.
 The active Mesh (including evaluated modifiers) defines the dimensions and
 framing. Export uses the largest ordinary 3D Viewport in the same window, or
 the current viewport when run from one. Keep that viewport open beside the
@@ -235,31 +323,20 @@ Mesh must be visible there. Orthographic framing includes `ORTHO_MARGIN_MM`
 outline is not clipped at the image boundary. Framing remains based on the
 active Mesh; increase the margin or reposition labels extending beyond it.
 
-LEFT and TOP shading follows the reference preset: Solid, Studio lighting,
+LEFT shading follows the reference preset: Solid, Studio lighting,
 Texture color, theme background, green object outlines, specular highlights,
 X-Ray enabled at 0.600, backface culling and shadows disabled. The viewport's
 specific studio light and lighting parameters are retained. Cavity is set to
 Screen but Blender disables this effect while X-Ray is active. PNG backgrounds
 are opaque to preserve X-Ray's appearance against the theme background.
 `VIEWPORT_XRAY_ALPHA` and `VIEWPORT_OUTLINE_COLOR` configure the preset.
-FRONT, REAR and all four perspective images use Wireframe shading: only the active
-cloth Mesh is selected, so its edges use the Blender theme's active selection
-color (orange in the default theme). Other visible meshes remain unselected
-wireframes. The wireframe preset matches the reference: theme wire colors,
-theme background, object outlines disabled, and wireframe X-Ray disabled.
-Unselected mesh wires retain the original theme color, while the cloth
-retains its theme selection highlight. Theme wire colors are not modified.
-The LEFT/TOP solid X-Ray remains 0.600; perspective camera angles are retained.
-Selection overlays are enabled for these six images, while grids,
-axes, cursor, text information, object extras and relationship lines are
-hidden. Original selection and active object are restored after success or
-failure. Only LEFT and TOP retain the textured X-Ray appearance and green
-outlines. LEFT_FRONT and LEFT_REAR look down from +20 degrees; the final row's
-RIGHT_FRONT and RIGHT_REAR look up from -20 degrees on the opposite side,
-showing the underside. `PERSPECTIVE_ELEVATION_DEG` sets the angle magnitude.
-`KEEP_VIEWPORT_OVERLAYS = False` suppresses LEFT/TOP grid, selection highlights and
-other overlays, while real Mesh/Text markers remain visible; enable it to
-retain the viewport's overlays instead.
+TOP, FRONT, REAR and the two underside perspectives use wireframes. Selected
+objects keep their Blender theme highlight. For the other meshes the exporter
+blends the theme wire color toward the background. `UNSELECTED_WIRE_CONTRAST`
+controls the remaining contrast (default 0.22). Theme and selection are
+restored after export, including on failure. The bottom row looks up from
+20 degrees and uses perspective. Output filenames retain the EIGHT_VIEWS
+suffix for compatibility with existing project folders and links.
 
 The four orthographic images retain millimetre dimensions in the SVG;
 perspective images are visual references without a measurement scale. The
@@ -267,10 +344,9 @@ canvas grows as needed. Z is height and the longer world X/Y extent is length.
 Adjust `LEFT_SIGN` and `FRONT_SIGN` for the model orientation; the perspective
 views follow these same settings. Sampling density, perspective focal length
 and elevation are configurable at the top of the script. Sampling defaults
-to 0.5 px/mm (four times the previous width and height, sixteen times the pixel
-count); a 5000 mm wide image is 2500 px wide. `VIEWPORT_AA = '32'` requests
-32-sample anti-aliasing for viewport and viewport-render paths. These quality
-settings apply to all eight PNGs and the PNGs embedded in the SVG; the SVG's
+to 0.25 px/mm. A 5000 mm wide image is 1250 px wide. The picker defaults to
+8 samples with a 32-sample option. These quality
+settings apply to all six PNGs and the PNGs embedded in the SVG. The SVG's
 physical dimensions and measurement scale remain unchanged. Higher quality
 increases export time and memory use. Viewport shading,
 camera, view orientation, overlays and render settings are restored after
@@ -280,7 +356,7 @@ visibility is left untouched.
 
 The disposable GUI integration check is
 `blender --factory-startup --python tests/blender/check_six_views.py`.
-It creates a synthetic scene, exports eight PNGs and the SVG atlas, verifies
+It creates a synthetic scene, exports six PNGs and the SVG atlas, verifies
 viewport-only objects and state restoration on success/failure, then quits
 its Blender instance. Run this command in a separate instance, not from a
 working scene. Its console prints the temporary output folder and PASS or

@@ -1,0 +1,7 @@
+# Preserve drawing bytes across Windows and Unix checkouts (catalog SHA-256).
+*.svg -text
+*.pdf binary
+*.png binary
+/SVG/**/*.html -text
+/scripts/blender/00[1-4]_*.py text eol=lf
+/doc/qsync.sha256 text eol=lf

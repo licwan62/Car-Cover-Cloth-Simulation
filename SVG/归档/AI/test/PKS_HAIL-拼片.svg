@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg id="Panels" xmlns="http://www.w3.org/2000/svg" width="10000mm" height="7070mm" viewBox="0 0 2834.65 2004.09">
+  <g>
+    <path d="M2268.64,1583.73c-13.78-16.43-49.83-40.81-99.59-50.63-49.77-9.81-137.7-10.68-181.62-26.27-43.72-15.86-211.64-113.6-287.9-149.71-16.05-7.02-32.11-9.03-58.2-9.03h-252.8c-42.14,0-105.95,142.64-149.06,158.74-43.11,16.1-307.88,22.8-359.68,27.27-51.8,4.47-70.87,39.48-70.87,69.1v170.08h1488.19v-113.39c0-28.78-14.69-59.74-28.47-76.17Z" fill="#fff" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+    <path d="M1987.43,1506.83c-43.72-15.86-211.64-113.6-287.9-149.71-16.05-7.02-32.11-9.03-58.2-9.03h-252.8c-42.14,0-105.95,142.64-149.06,158.74h747.96Z" fill="#c8c9c9" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+  </g>
+  <g>
+    <path d="M2268.64,420.36c-13.78,16.43-49.83,40.81-99.59,50.63-49.77,9.81-137.7,10.68-181.62,26.27-43.72,15.86-211.64,113.6-287.9,149.71-16.05,7.02-32.11,9.03-58.2,9.03h-252.8c-42.14,0-105.95-142.64-149.06-158.74-43.11-16.1-307.88-22.8-359.68-27.27-51.8-4.47-70.87-39.48-70.87-69.1v-170.08h1488.19v113.39c0,28.78-14.69,59.74-28.47,76.17Z" fill="#fff" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+    <path d="M1987.43,497.26c-43.72,15.86-211.64,113.6-287.9,149.71-16.05,7.02-32.11,9.03-58.2,9.03h-252.8c-42.14,0-105.95-142.64-149.06-158.74h747.96Z" fill="#c8c9c9" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+  </g>
+  <g>
+    <path id="center" d="M529.35,834.7h1793.69v402.52H529.35v-402.52Z" fill="#c8c9c9" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+    <path id="strip-upper" d="M1699.42,831.68c59.42-27.44,311.34-62.36,352.48-62.36h271.14v62.36h-623.62Z" fill="#c8c9c9" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+    <path id="strip-lower" d="M1699.42,1240.23c59.42,27.44,311.34,62.36,352.48,62.36h271.14v-62.36h-623.62Z" fill="#c8c9c9" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+    <path id="strip-upper-2" data-name="strip-upper" d="M1152.97,831.68c-59.42-27.44-311.34-62.36-352.48-62.36h-271.14v62.36h623.62Z" fill="#c8c9c9" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+    <path id="strip-lower-2" data-name="strip-lower" d="M1152.97,1240.23c-59.42,27.44-311.34,62.36-352.48,62.36h-271.14s0-62.36,0-62.36h623.62Z" fill="#c8c9c9" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+  </g>
+  <g>
+    <path id="left-end-1" d="M336.02,752.49l127.56,19.84v527.24l-127.56,19.84v-566.93Z" fill="#fff" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+    <path id="left-end-1-2" data-name="left-end-1" d="M222.64,752.49h113.39v566.93h-113.39v-566.93Z" fill="#fff" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+  </g>
+  <g>
+    <path id="right-end-1" d="M2526.97,753.24l85.04-.75v566.93l-85.04-.43v-565.75Z" fill="#fff" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+    <path id="right-end-1-2" data-name="right-end-1" d="M2427.76,773.03l99.21-19.79v565.75l-99.21-19.81v-526.14Z" fill="#fff" stroke="#231915" stroke-linejoin="round" stroke-width=".71"/>
+  </g>
+</svg>
