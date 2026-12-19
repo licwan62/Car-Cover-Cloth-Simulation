@@ -5,3 +5,4 @@
 /SVG/**/*.html -text
 /scripts/blender/00[1-4]_*.py text eol=lf
 /doc/qsync.sha256 text eol=lf
+/SVG/备份/** -text
