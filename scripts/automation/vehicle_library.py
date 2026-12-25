@@ -72,6 +72,8 @@ def scan(root):
             manufacturer_spec=spec,
             import_review=a["review"],
             review_note=a["note"],
+            calibration=a.get("calibration"),
+            identity_conflict=a.get("identity_conflict", False),
             options=a["options"],
             source=a.get("source"),
             preview=(folder / "side.webp").is_file(),
@@ -110,7 +112,14 @@ def match(model, vehicles, market):
     model["suggested_id"] = None
     note = model["review_note"]
     if spec:
-        if spec != vehicles.get(spec["id"]):
+        current = vehicles.get(spec["id"])
+        # A0 retained the original ID and dimensions during the utility reclassification.
+        if (current and current["make"] == "Chevrolet" and current["model"] == "El Camino"
+                and current["body"] == "Coupe Utility" and current["category"] == "跑车"
+                and current["size"].startswith("4") and spec.get("body") == "Pickup"
+                and {**spec, **{k: current[k] for k in ("body", "category", "size")}} == current):
+            spec = current
+        if spec != current:
             return options, None, "A0 市场、身份或资料已变，需复核。" + note
         model["suggested_id"] = spec["id"]
         if model["import_review"] in ("自动候选", "导入匹配"):

@@ -181,6 +181,44 @@ class SewingSVGTests(unittest.TestCase):
             self.assertEqual(min(x for x, _ in points) < points[0][0], neighbor == "LEFTEND1")
         self.assertFalse(any(h.get("data-panel") == "LEFTEND2" for h in hems))
 
+    def test_rounded_strip_junctions_follow_cap_length(self):
+        root = ET.parse(ROOT / "SVG/归档/AI/改1/S3_HAIL-拼片.svg").getroot()
+        for suffix, sign in (("", -1), ("-2", 1)):
+            strip = root.find(f".//*[@id='strip-upper{suffix}']")
+            # The rounded contour ends 0.01 inside the center after relative commands.
+            y = 1207.5 if not suffix else 796.48
+            strip.set("d", f"M1656.74,{y}c38.29,{-6.9*sign},230.79,{-45.35*sign},283.46,{-45.35*sign}"
+                      f"h229.54c16.32,0,34.73,{18.04*sign},38.83,{22.9*sign}"
+                      f"s15.09,{22.46*sign},15.09,{22.46*sign}h-566.93Z")
+        cap = root.find(".//*[@id='right-end']")
+        original = cap.get("d")
+        cap.set("d", original.replace("521.57", "464.88"))
+        data = {}
+        panels, seams, _ = svg.convert_tree(root, compact=True, feedback=data)
+        self.assertTrue(all(c["gap"] <= 10 for c in data["chains"]))
+        for owner in ("STRIPUPPER", "STRIPLOWER"):
+            panel = panels.find(f"./*[@id='PANEL_{owner}']")
+            self.assertEqual(sum(bool(c) for _, _, c in svg.contour(panel)), 3)
+            runs = [s.get("d").split() for s in seams if s.get("id").endswith("_" + owner)]
+            endpoints = [p[1:] for run in runs for p in (run[0], run[-1])]
+            self.assertTrue(all(endpoints.count(p) == 2 for p in endpoints))
+        # This S3 fixture's crescent spans 422.27 SVG units.
+        cap.set("d", original.replace("521.57", "422.27"))
+        data = {}
+        _, seams, _ = svg.convert_tree(root, compact=True, feedback=data)
+        self.assertEqual(data["right_shift"], 0)
+        self.assertGreater(data["inset"], 0)
+        pairs = defaultdict(set)
+        for seam in seams:
+            number, owner = seam.get("id").split("_")
+            pairs[number].add(owner)
+        self.assertEqual([p for p in pairs.values() if "RIGHTEND2" in p and
+                          ("RIGHTEND1" in p or any(k.startswith("STRIP") for k in p))],
+                         [{"RIGHTEND1", "RIGHTEND2"}])
+        cap.set("d", original.replace("521.57", "400.00"))
+        with self.assertRaisesRegex(ValueError, "Cannot fit rounded strip"):
+            svg.convert_tree(root)
+
     def test_crescent_closing_drift_matches_clean_output(self):
         root = ET.parse(ROOT / "SVG/归档/AI/改1/S3_HAIL-拼片.svg").getroot()
         clean = ET.tostring(svg.convert_tree(root))
@@ -225,6 +263,22 @@ class SewingSVGTests(unittest.TestCase):
             sections.append(pair["RIGHTEND2"])
         for a, b in zip(sections, sections[1:]):
             self.assertEqual(a[-1][1:], b[0][1:])
+
+    def test_full_width_crescent_includes_strip_ends_on_chord(self):
+        root = ET.parse(ROOT / "SVG/归档/AI/改1/S3_HAIL-拼片.svg").getroot()
+        insert = next(p for p in root.iter() if p.get("d", "").startswith("M2230.97,"))
+        insert.set("d", "M2230.97,1257.17s42.52-120,42.52-255.12,-42.52-255.12,-42.52-255.12v510.24Z")
+        _, seams, _ = svg.convert_tree(root, compact=True)
+        pairs = defaultdict(set)
+        for seam in seams:
+            number, owner = seam.get("id").split("_")
+            pairs[number].add(owner)
+        self.assertEqual([p - {"RIGHTEND1"} for p in pairs.values() if "RIGHTEND1" in p],
+                         [{"STRIPUPPER"}, {"CENTER"}, {"STRIPLOWER"}, {"RIGHTEND2"}])
+        cap = root.find(".//*[@id='right-end']")
+        cap.set("d", cap.get("d").replace("521.57", "500.00"))
+        with self.assertRaisesRegex(ValueError, "crescent"):
+            svg.convert_tree(root)
 
     def test_pickup_overlay_and_mirrored_strips(self):
         self.check_overlay("PKXL_HAIL", 946.39 * 10000 / 2834.65)  # base in archive viewBox units
@@ -546,6 +600,17 @@ class SewingSVGTests(unittest.TestCase):
             report = output.with_name("result_缝合报告.html")
             self.assertTrue(report.is_file())
             browser.assert_called_once_with(report.resolve().as_uri(), new=2)
+
+    def test_adjustment_summary_uses_actual_endpoint_motion(self):
+        from scripts.illustrator.sewing_feedback import adjustment_summary
+
+        for data, expected in [
+            (dict(inset=-50.9), "顶片向左移动 50.90 mm"),
+            (dict(inset=12), "顶片向右移动 12.00 mm"),
+            (dict(inset=0, chains=[dict(gap=50.92)]), "顶片未移动"),
+            (dict(inset=-30, right_shift=10), "顶片左端向左移动 20.00 mm，右端向右移动 10.00 mm"),
+        ]:
+            self.assertEqual(adjustment_summary(data), "自适应调整，" + expected)
 
     def test_yxxl_export_dialog_feedback(self):
         source = ROOT / "SVG/归档/AI/test/YXXL-525_HAIL-拼片.svg"

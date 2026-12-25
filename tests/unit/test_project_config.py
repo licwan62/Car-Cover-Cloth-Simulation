@@ -24,7 +24,9 @@ class ProjectConfigTests(unittest.TestCase):
             with self.subTest(path=path):
                 value = json.loads(path.read_text(encoding="utf-8"))
                 self.assertIsInstance(value, dict)
-                self.assertEqual(value["schema_version"], 1)
+                # Local sewing rules use the version field read by pattern_graph.
+                field = "version" if path.parent.name == "sewing_rules" else "schema_version"
+                self.assertEqual(value[field], 1)
 
     def test_standard_mesh_edge_is_50_mm(self) -> None:
         cloth = load_cloth_preset()
@@ -92,7 +94,7 @@ class ProjectConfigTests(unittest.TestCase):
                 except (ValueError, TypeError):
                     pass
 
-        self.assertEqual(constants["PRESET_NAME"], "CarCover_15F_V35_SoftRoof")
+        self.assertEqual(constants["PRESET_NAME"], "CarCover_15F_V38_FrontWrap")
         self.assertTrue(0 < constants["ROOF_CONTACT_WEIGHT"] < 1)
         self.assertEqual(constants["ROOF_FRONT_PULL_MM"], 35.0)
         self.assertLess(constants["ROOF_SETTLE_FRAMES"], constants["ROOF_PIN_HOLD_END"])

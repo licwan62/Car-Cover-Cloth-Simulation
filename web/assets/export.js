@@ -42,6 +42,43 @@ function batches(docs, {kind, mode}) {
   return result;
 }
 
+function confirmPanels(warnings) {
+  const dialog = document.getElementById('panelWarning');
+  const list = document.getElementById('panelIssues');
+  list.replaceChildren();
+  for (const issue of warnings) {
+    const box = document.createElement('section');
+    const title = document.createElement('strong'), info = document.createElement('p');
+    title.textContent = issue.file + ' · 原画板 ' + issue.page;
+    const offset = [issue.dx && '水平 ' + issue.dx + ' cm', issue.dy && '垂直 ' + issue.dy + ' cm'].filter(Boolean);
+    info.textContent = issue.count + ' 处疑似重复，首处偏移量为' + offset.join('、');
+    box.append(title, info);
+    if (issue.preview) {
+      const img = document.createElement('img');
+      img.alt = '疑似重复区域';
+      img.src = 'data:image/png;base64,' + issue.preview;
+      const figure = document.createElement('figure');
+      figure.append(img);
+      for (const [x, y, w, h] of issue.boxes) {
+        const mark = document.createElement('span');
+        Object.assign(mark.style, {left: x+'%', top: y+'%', width: w+'%', height: h+'%'});
+        figure.append(mark);
+      }
+      box.append(figure);
+    }
+    list.append(box);
+  }
+  dialog.returnValue = 'cancel';
+  return new Promise(resolve => {
+    dialog.addEventListener('close', () => {
+      list.replaceChildren();
+      resolve(dialog.returnValue === 'continue');
+    }, {once: true});
+    dialog.showModal();
+    list.scrollTop = 0;
+  });
+}
+
 async function request(batch, {kind, mode, width}) {
   const form = new FormData();
   form.append('format', kind);
@@ -51,7 +88,15 @@ async function request(batch, {kind, mode, width}) {
   // Numeric keys in a JS object are serialized in ascending order.
   form.append('orders', JSON.stringify(batch.map(job => job.order)));
   for (const job of batch) form.append('files', job.file);
-  const res = await fetch('export', {method: 'POST', body: form});
+  form.append('check_panels', '1');
+  let res = await fetch('export', {method: 'POST', body: form});
+  if (res.status === 409) {
+    const {warnings} = await res.json();
+    if (!warnings?.length) throw Error('画板检查失败，请重新导出');
+    if (!await confirmPanels(warnings)) throw new DOMException('已取消导出', 'AbortError');
+    form.delete('check_panels');
+    res = await fetch('export', {method: 'POST', body: form});
+  }
   if (!res.ok) {
     const json = await res.json().catch(() => ({}));
     throw Error(json.error || (res.status === 401 ? '登录已过期，请重新登录' : '导出请求失败 ' + res.status));

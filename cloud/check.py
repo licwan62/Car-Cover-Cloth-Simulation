@@ -11,13 +11,19 @@ with tempfile.TemporaryDirectory() as t:
     home = Path(t)
     os.environ["FIT_HOME"] = t
     (home / "key").write_text("fixture")
-    for n in ["service.py", "index.html"]:
+    for n in ["service.py", "cloud_store.py", "index.html"]:
         shutil.copy(HERE / n, OUT / "bundle" / n)
     sys.path.insert(0, str(OUT / "bundle"))
     import service as s
 
+    with zipfile.ZipFile(ROOT / "output/parking/release/release.zip") as release:
+        for item in ("slots.json", "measurements.json"):
+            release.extract("shapes/" + item, home)
+    shutil.copytree(s.ROOT / "images", home / "images", dirs_exist_ok=True)
+    s.ROOT = home
+    shutil.copy(HERE / "index.html", home)
     s.app.testing = True
-    nav = ROOT.parent / "all_cars_data/scripts/ecs-navigation"
+    nav = ROOT.parent / "web-platform/dist/web-platform-0.3.0-a6ff58984b1e"
     user = dict(name="fixture", role="admin")
     s.urlopen = lambda *a, **kw: io.BytesIO(json.dumps(user).encode())
     s.handoff.resolve = lambda dimension, year: dict(
@@ -186,7 +192,7 @@ with tempfile.TemporaryDirectory() as t:
         if u.startswith(base):
             resp = client.get(u)
             raw = resp.data
-            if u == base:
+            if u.startswith(base+"effects/"):
                 raw = raw.replace(
                     b"</title>",
                     b'</title><link rel="stylesheet" href="/ecs-quick-nav.css"><script async src="/ecs-quick-nav.js"></script>',
@@ -198,7 +204,7 @@ with tempfile.TemporaryDirectory() as t:
             r.fulfill(status=404)
 
     with sync_playwright() as pw:
-        b = pw.chromium.launch()
+        b = pw.chromium.launch(channel="chrome")
         for w in (1440, 390):
             page = b.new_page(
                 viewport={"width": w, "height": 880},
@@ -209,7 +215,7 @@ with tempfile.TemporaryDirectory() as t:
             errors = []
             page.on("pageerror", lambda err: errors.append(str(err)))
             page.route("**/*", route)
-            page.goto(base)
+            page.goto(base+"effects/?tab=models")
             page.wait_for_selector("tr[data-id]")
             page.locator("#q" if w > 760 else "#sx input:visible").fill("Maybach")
             assert page.locator("tr[data-id]").count() == 3
@@ -224,10 +230,18 @@ with tempfile.TemporaryDirectory() as t:
             row.click()
             page.mouse.click(4, 4)
             assert not page.locator("#panel").is_visible()
-            page.locator("#tabs button").last.click()
+            if w > 760:
+                page.locator("#tabs button").last.click()
+            else:
+                page.locator(".sx-title").first.click()
+                page.get_by_text("历史试套").locator("visible=true").first.click()
             page.locator("tbody input").nth(0).check()
             page.locator("tbody input").nth(1).check()
-            page.locator("#compare").click()
+            if w > 760:
+                page.locator("#compare").click()
+            else:
+                page.locator(".sx-more").first.click()
+                page.locator(".sx-action:visible").filter(has_text="对比").last.click()
             assert page.locator("article").count() == 2
             page.go_back()
             page.wait_for_timeout(150)

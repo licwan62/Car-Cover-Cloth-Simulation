@@ -542,4 +542,20 @@ class Pattern:
                     return self.compile(state, feedback, "几何自动配对")
             except (ValueError, IndexError, ZeroDivisionError):
                 continue
+        # A single center shift cannot fit asymmetric flanks. Use the same
+        # validated, unmodified contours as the editor when no review remains.
+        if __package__:
+            from .seam_review import garment, review_reason, full_flank, SIDE_REVIEW_MM
+        else:
+            from seam_review import garment, review_reason, full_flank, SIDE_REVIEW_MM
+        try:
+            state = garment(self)
+            if state and any(
+                full_flank(state, pair)
+                and abs(self.total(pair["a"]) - self.total(pair["b"])) > SIDE_REVIEW_MM
+                for pair in state["seams"]
+            ) and not any(review_reason(self, state, pair) for pair in state["seams"]):
+                return self.compile(state, feedback, "侧围按弧长自适应")
+        except (ValueError, IndexError, ZeroDivisionError, StopIteration):
+            pass
         raise ValueError(f"识别到 {len(self.mm)} 块裁片，需要确认剩余缝边")

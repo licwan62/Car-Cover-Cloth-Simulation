@@ -153,6 +153,17 @@ body {
   border: 0; padding: 0; color: inherit; background: var(--card); box-shadow: var(--ui-shadow);
 }
 #workbench dialog::backdrop { background: rgb(9 19 36 / .38) }
+#workbench #panelWarning {
+  inset: 0; margin: auto; width: min(540px, 94vw); height: fit-content;
+  max-height: 94dvh; border-radius: 12px; overflow: auto;
+}
+#workbench #panelWarning form { display: grid; gap: 12px; padding: 18px; max-height: 92dvh; grid-template-rows: auto auto minmax(80px, 1fr) auto auto }
+#workbench #panelWarning .group { justify-content: flex-end }
+#workbench #panelIssues { overflow: auto; overflow-wrap: anywhere; min-height: 0 }
+#workbench #panelIssues section { display: block; padding: 10px; margin-bottom: 8px }
+#workbench #panelIssues figure { position: relative; width: fit-content; max-width: 100%; margin: 8px auto 0 }
+#workbench #panelIssues img { display: block; max-width: 100% }
+#workbench #panelIssues span { position: absolute; border: 1px solid #df3608; background: #df360809 }
 #workbench .sheet { height: 100%; padding: 20px; display: flex; flex-direction: column; gap: 12px }
 #workbench #fileTitle { overflow-wrap: anywhere; flex: 1; min-width: 0 }
 #workbench #path { overflow-wrap: anywhere }

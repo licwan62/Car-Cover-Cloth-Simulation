@@ -42,6 +42,46 @@ class ReviewTests(TestCase):
         self.addCleanup(root.destroy)
         return Editor(root, self.g, "test.svg", "")
 
+    def test_tapered_end_keeps_shoulders_on_side_seams(self):
+        root = example()
+        root[0] = ET.fromstring(
+            '<path d="M500 1300 L830 1470 L900 1500 V2500 L830 2530 L500 2700 Z"/>'
+        )
+        g = pattern_graph(root, compact=True)
+        plan, _ = review_plan(g, use_saved=False)
+        join = next(
+            pair for pair in plan["seams"]
+            if len(pair["a"]) == len(pair["b"]) == 1
+            and pair["a"][0]["source"] == 1
+        )
+        self.assertAlmostEqual(g.total(join["a"]), 1000)
+        self.assertAlmostEqual(g.total(join["b"]), 1000)
+        self.assertFalse(list(g.remaining(plan)))
+
+    def test_relative_ease_requires_complete_correctly_oriented_flank(self):
+        g = mock.Mock()
+        a = dict(source=1)
+        b = dict(source=2)
+        pair = dict(a=[a], b=[b])
+        state = dict(panels=[
+            dict(source=1, role="CENTER", crescent=False),
+            dict(source=2, role="LOWER", crescent=False),
+        ])
+        g.total.side_effect = lambda chain: 7078.19 if chain == [a] else 7128.20
+        g.points.return_value = [(0, 0), (7000, 0)]
+        self.assertEqual(review_reason(g, state, pair), "")
+        self.assertEqual(review_reason(g, state, pair, partial=True), "核对长度")
+        state["panels"][1]["role"] = "RIGHTEND"
+        self.assertEqual(review_reason(g, state, pair), "核对长度")
+        state["panels"][1]["role"] = "UPPER"
+        g.points.side_effect = lambda s: [(0, 0), (7000, 0)][::1 if s == a else -1]
+        self.assertEqual(review_reason(g, state, pair), "核对方向")
+        g.points.side_effect = None
+        g.total.side_effect = lambda chain: 7000 if chain == [a] else 7128
+        self.assertEqual(review_reason(g, state, pair), "核对长度")
+        state["panels"][1]["crescent"] = True
+        self.assertEqual(review_reason(g, state, pair), "长度超限")
+
     def test_suggestions_are_provisional(self):
         plan, _ = review_plan(self.g)
         self.assertEqual(len(plan["seams"]), 7)

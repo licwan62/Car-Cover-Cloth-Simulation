@@ -102,6 +102,18 @@
         </div>
       </section>
     </main>
+    <dialog id="panelWarning" aria-labelledby="warningTitle">
+      <form method="dialog">
+        <h2 id="warningTitle">发现疑似重复裁片</h2>
+        <p>红框标出了形状相同、位置错开的重叠轮廓。画板编号按原文件顺序显示。</p>
+        <div id="panelIssues"></div>
+        <p>如果 Illustrator 中没有重影，请另存为新的 AI，勾选「创建 PDF 兼容文件」后重新导入。继续导出会保留所有轮廓。</p>
+        <div class="group">
+          <button value="cancel" autofocus>返回检查</button>
+          <button value="continue" class="primary">仍然导出</button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="detail" aria-labelledby="fileTitle">
       <div class="sheet">
         <div class="group"><h2 id="fileTitle"></h2><button class="icon" id="close" aria-label="关闭详情" autofocus>×</button></div>

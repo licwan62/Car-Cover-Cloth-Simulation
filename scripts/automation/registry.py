@@ -180,7 +180,7 @@ def drawings_for(m, items):
     pending = []
     car = m.get("vehicle")
     name = compact(m["name"])
-    for d in items:
+    for d in sorted(items, key=lambda d: d["type"] != "定制"):
         key = d["id"]
         if d["type"] == "本地图纸":
             continue
@@ -196,7 +196,9 @@ def drawings_for(m, items):
                 ).append(key)
             continue
         base = compact(d["make"] + d["model"])
-        if not (base in name or (car and base == compact(car["make"] + car["model"]))):
+        if base == "chevroletelcamino":
+            continue
+        if (base != compact(car["make"] + car["model"]) if car else base not in name):
             continue
         if base == "fordbronco" and "broncosport" in name:
             continue
@@ -235,33 +237,13 @@ def attach(data, links):
         manual = links.get(m["id"], {})
         primary = m.get("pattern_id")
         chosen = [primary] if primary else []
-        if (
-            not manual.get("pattern")
-            and m.get("vehicle")
-            and m["pattern_status"] != "stale"
-        ):
-            car = m["vehicle"]
-            if compact(car["make"] + car["model"]) in (
-                "teslamodelx",
-                "dodgechallenger",
-            ):
-                for p in lookup.values():
-                    if (
-                        not (
-                            p["archive"]
-                            or p["draft"]
-                            or p["conflict"]
-                            or p.get("duplicate_of")
-                        )
-                        and p["valid"]
-                        and compact(p["token"]) == compact(car["make"] + car["model"])
-                    ):
-                        chosen.append(p["id"])
-                        if not primary:
-                            m.update(
-                                pattern_status="automatic",
-                                pattern_reason="专车缝纫版型同名唯一，待实车核验",
-                            )
+        if (primary and not manual.get("pattern") and m.get("vehicle")
+                and not lookup[primary]["size_candidates"] and m["pattern_status"] == "automatic"):
+            secondary = [k for k in m["pattern_candidates"] if lookup[k]["size"] == m["size"]
+                         and lookup[k]["kind"] == "standard" and lookup[k]["valid"]
+                         and not any(lookup[k].get(f) for f in ("archive","draft","conflict","duplicate_of"))]
+            if len(secondary) == 1:
+                chosen.extend(secondary)
         for kind, table, sha in [
             ("patterns", lookup, "sha256"),
             ("drawings", docs, "edition"),
@@ -291,6 +273,12 @@ def attach(data, links):
         m["pattern_id"] = chosen[0] if chosen else None
         m["drawing_candidates"] = [
             k for k in m["drawing_candidates"] if k not in m["drawing_ids"]
+        ]
+        m["custom_sizes"] = [
+            ("定制 " if k in m["drawing_ids"] else "定制候选 ") + k
+            + (f" · {d['side_panel_length']}×{d['side_panel_height']}" if d.get("side_panel_length") else "")
+            for k in m["drawing_ids"] + m["drawing_candidates"]
+            if (d := docs[k])["type"] == "定制"
         ]
         todo = []
         if not m["vehicle_id"]:

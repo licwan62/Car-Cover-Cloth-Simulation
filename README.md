@@ -65,10 +65,26 @@ SVG 输入只需 Python 3.9 或更高版本，AI 输入还需要 Windows 和 Ado
 整车和对应碰撞壳同时选中只生成一件。生成后选中全部新车衣，活动车身对应的车衣优先。
 批量模式跳过尺寸不匹配的物体，不会改套其他未选车辆。关闭批量选项可恢复单车流程。
 
+SVG 导入默认开启 **快速预览（10 帧，34 步）**，下摆牵引和收口稍弱，车身碰撞间距为 13 mm。
+关闭快速预览可使用原 15 帧复核档。勾选 **生成后自动烘焙** 再确认导入，
+脚本会逐件烘焙本次生成的车衣，完成后停在末帧。此选项默认关闭。
+
 第一次检查版型位置时，可以关闭 **整圈下摆加强下拉** 跳过预模拟。确认后选中这些车衣，
 通过 **布料配置 → 设置布料与车顶固定** 重新开启并从起始帧播放。已有烘焙需先释放。
 自动防滑只作用在实际探到车顶的位置，货斗上方的顶片可以自由下垂。
 查看[导入耗时及皮卡顶片剖面对照](doc/SVG导入与车顶防滑实测-20261218.md)。
+
+防冰雹罩根据灰色泡沫片的缝线位置分配硬度，缝边向内 200 mm 逐渐变软，
+让转角有支撑、前挡和机盖处能自然下垂。混合车罩的模拟顶点质量提高 20%。
+左右侧片的下摆牵引权重通常降低 24%。开启 **整圈下摆加强下拉** 后，前后片根据碰撞壳下方
+的可用空间向内收，目标行程最多 160 mm。
+
+V38 对前片短、后片长且中片纵向余量有限的防冰雹罩，利用 **车顶柔性防滑** 向前送布，
+让下摆先下降再收进保险杠下方。此时两侧牵引权重只降低 8%，减少前挡下缘的悬空。
+保留 **加强拼片缝合** 和 **整圈下摆加强下拉**，
+关闭 **快速预览**，重新设置布料，从第 1 帧连续播放到第 15 帧。
+对象属性 `cloth_front_wrap` 标明是否启用了这项调整。核对前后包底时也要检查前挡下缘
+间隙和中片拉伸。模拟中的弹簧可以拉伸布面，包底成功不代表实物有足够余量。
 
 | 子菜单 | 功能 |
 | --- | --- |
@@ -76,7 +92,7 @@ SVG 输入只需 Python 3.9 或更高版本，AI 输入还需要 Windows 和 Ado
 | 碰撞体 | 生成车身外包络碰撞体 |
 | 裁片与缝合 | 修复边界、重新划分网格、从 SVG 或顶点组生成缝线 |
 | 布料配置 | 设置布料与车顶固定、应用配置版布料预设 |
-| 车衣标记 | 后视镜、充电口、车门线、车牌、反光条和下摆卡扣 |
+| 车衣标记 | 后视镜、充电口、车门线、车牌、反光条、下摆卡扣、三角标记和图纸标记 |
 | 导出视图 | 300 三视图、301 六视图、302 当前视图、303 批量六视图 |
 | 场景管理 | 按尺寸排列物体、将集合拆分为场景 |
 
@@ -183,8 +199,8 @@ blender --background --factory-startup --python-exit-code 1 --python tests/blend
   `002_sew_from_svg.py` 按语义 Sewing ID 生成 Loose Edge →
   `003_cloth_setup.py`（或配置版 `config_driven/003_cloth_setup.py`，应用
   `Oxford_210D_SmoothDrape_V2`）。
-- 标记：`100_marks.py` 一个窗口设置耳位（半椭圆）、充电口、车门线、车牌开口，
-  每项可单独开关。
+- `100_marks.py` 设置耳位、充电口、车门线和车牌开口，`101_reflective_strips.py`、
+  `102_hem_buckles.py`、`103_triangle_marks.py` 分别设置反光条、下摆卡扣和三角标记。
 - 碰撞体：`200_collision_exterior.py` 生成外包络 Collision。
 - 导出脚本包括 `300_export_three_views.py`、`301_export_six_views.py`、`302_export_current_view.py` 和 `303_batch_six_views.py`。
 
@@ -221,6 +237,25 @@ S001_LEFT_B
 
 同一 Sewing ID 必须恰好对应两个 Panel。`A`、`B` 标记用于强制 `A → A`、`B → B`，不再用空间距离猜测缝合方向。旧工程的 `SEAM_TOP_LEFT` 命名暂由 `simulation.json` 中的显式配对兼容。
 
+## 从 Illustrator 图层自动标记
+
+1. 在同一画板的 `Panels` 层画裁片，`Deco` 层画三角，`Dimension` 或 `Dimensions` 层放尺寸。图层名不区分大小写。红色半圆可放在上述任一标记层。
+2. 用 `optimize_svg.py` 或「手动配对」从 AI 成品画板或带图层的 SVG 生成缝纫 SVG。例如 S3 选择第 2 页。旧版导出的文件可能不含标记，需要重新导出。
+3. 在 Blender 用 **车衣工具 → SVG 一键生成车衣**。已有同版型车衣可在物体模式选中，使用 **车衣工具 → 车衣标记 → 从缝纫 SVG 读取图纸标记…**，无需重算落罩。早期三片式车衣若未保留平面坐标，需要重新生成一次。
+
+单个等边三角为白色实心，同心的大小三角形成空心，重复轮廓只计一次。半圆按图纸直径和描边宽度显示为红色。左右侧片按各自的平面位置对称补齐，已画的位置优先。标记覆盖缝线，空心处保留缝线。尺寸数字和箭头只供定位，默认数字单位为厘米，标注也可写 mm。
+
+位置和大小取自原图，能匹配到尺寸线时校正毫米以内的导出误差。图纸标记和手动三角可互相替换，读取图纸不会覆盖手动工具的默认设置。没有标记图层的缝纫 SVG 保持原有流程。
+
+## 车衣标记的默认值
+
+**车衣工具 → 车衣标记** 下的常规标记、反光条、下摆卡扣和三角标记各自记住上一次成功应用的设置。
+换车衣、打开其他工程或重启同版本 Blender 后，仍优先使用该工具最近一次的设置。
+取消弹窗或所有选中物体都应用失败时保留原设置。多选时只要有一件成功，就记住这组参数。
+
+设置保存在 Blender 用户配置目录下的 `car_cover_marks/`。每件车衣仍在自定义属性中保留各自的参数。
+本机尚无该工具的历史时，弹窗先读活动车衣的记录，缺失项使用下文的初始值。
+
 ## 车罩标记（100_marks.py）
 
 ### 标记内容
@@ -242,8 +277,7 @@ S001_LEFT_B
 内容为全部标记参数，如 `MIRROR L  X 1600  Y 1020 / W 430 x H 300 mm  FLAT BOTTOM /
 CHARGE PANEL_LEFT  REAR X 340  Y 820 / … / DOOR … / PLATES … / FRONT AXIS -Y`；
 窗口中耳位设置下方也实时显示同样的信息。定位信息同时写入 Cloth 对象的自定义属性
-`cc_mirror_marker_*`，完整窗口参数保存在 `cc_marks_config`，下次打开窗口时
-自动读回。
+`cc_mirror_marker_*`，完整窗口参数保存在 `cc_marks_config`。
 
 标记是叠加在材质上的逐像素形状（面角属性 `cc_mark_<kind>` + 共享 CC mark
 overlay 代码块），边缘精确并随布料变形，Solid 视图（Color = Texture）也可见；
@@ -256,29 +290,28 @@ Model X 场景中车辆长度方向是 Blender 的 Y 轴，车头朝 `-Y`，车�
 ### 配置版
 
 [config_driven/100_mirror_marks.py](scripts/blender/config_driven/100_mirror_marks.py)
-读取 `config/simulation.json` 的 `mirror_markers` 段，只更新耳位与充电口，
-不改动车门线和车牌标记：
+沿用常规标记弹窗上次确认的耳位与充电口参数。没有历史时读取 `config/simulation.json` 的
+`mirror_markers` 段。此入口只更新耳位与充电口，保留车门线和车牌标记。
 
 ```text
 config_driven/100_mirror_marks.py
-  -> 读取 config/simulation.json
+  -> 读取常规标记的上次设置，首次从 config/simulation.json 取值
   -> apply_mirror_markers(config=CONFIG)
 
 100_marks.py
-  -> 使用内嵌 MARKS_CONFIG（或上次保存在 Cloth 上的参数）生成窗口默认值
+  -> 按上次设置、活动车衣记录、内嵌 MARKS_CONFIG 的顺序取值
   -> apply_marks(config=窗口参数)
 ```
 
 `mirror_markers.mirror` 可选 `flat_edge`（`BOTTOM`/`TOP`）和 `label`
 （是否生成定位标签；标签列出该 Cloth 上全部标记参数：后视镜、充电口、
 车门线、车牌开孔与车头方向，关闭的标记显示 OFF）。修改 `simulation.json` 不会改变独立版窗口默认值，
-永久默认值在 `100_marks.py` 顶部的 `MARKS_CONFIG`。
+初始值在 `100_marks.py` 顶部的 `MARKS_CONFIG`。
 
 ### 正确运行方式
 
 1. 切换到车罩已经完成落车的最终比较帧；
-2. 选择一个或多个 Cloth 对象（可批量：所有选中的 Cloth 使用同一组参数，
-   窗口默认值读自活动对象）；
+2. 选择一个或多个 Cloth 对象，所有选中的 Cloth 使用同一组参数；
 3. 运行配置版或独立版；独立版需在弹窗确认参数；
 4. 使用 Material Preview，或在 Solid 模式把 Color 设置为 Texture 查看。
 
@@ -290,7 +323,7 @@ config_driven/100_mirror_marks.py
 落罩后在物体模式选中车衣，点击 **车衣工具 → 车衣标记 → 设置下摆卡扣…**。
 前、中、后三处可分别设置中心距车头的百分比、距车头或车尾的毫米数，以及底边距下摆的距离、宽和高。
 默认前卡扣距车头 750 mm，中卡扣距车头为侧片投影长度的 54%，后卡扣距车尾 750 mm。三个标记均宽 150 mm、高 125 mm，底边贴下摆。
-确认后左右侧片同步更新，再次打开会读取活动车衣上次应用的参数。多选时使用同一组设置。
+确认后左右侧片同步更新。多选时使用同一组设置。
 首次沿用反光条或车衣标记的车头方向，默认 -Y。下摆取附近 HEM 的平均高度，缺少 HEM 时使用侧片最低点。
 
 ## 反光条标记（101_reflective_strips.py）
@@ -309,9 +342,32 @@ config_driven/100_mirror_marks.py
 
 反光条使用同一套 CC mark overlay（标记类型 `reflective_front`、`reflective_rear`），
 与 `100_marks.py` 的标记互不覆盖；第一版的单条 `reflective` 标记会在下次运行时移除。
-参数保存在 Cloth 的 `cc_reflective_config`，下次打开窗口自动读回；定位记录写入
+参数保存在 Cloth 的 `cc_reflective_config`，定位记录写入
 `cc_reflective_marker_front_*` / `cc_reflective_marker_rear_*`。任一反光条超出版片前后范围、
 低于 hem 或超出版片顶部时报错，该物体保持不变。运行方式同上：落罩帧、选择 Cloth、运行脚本、确认参数。
+
+## 三角标记（103_triangle_marks.py）
+
+落罩后在物体模式选中车衣，点击 **车衣工具 → 车衣标记 → 设置三角标记…**。
+三角形尖端朝上，用**最上顶点**定位。首次使用时，顶点在所在裁片的水平中点。
+脚本在顶点正上方沿实际拼缝插值，垂直向下量取设定距离。左右侧片分别测量。
+三组标记各自可开关、调色和修改尺寸，关闭后确认会移除对应贴图。
+
+| 位置 | 首次尺寸 | 缝线到顶点的初始距离 |
+| --- | --- | --- |
+| 前部白色空心三角 | 外边长 220 mm，粗细 40 mm | 顶片与前端片的横缝下方 150 mm |
+| 后部白色空心三角 | 外边长 220 mm，粗细 40 mm | 顶片与后端片的横缝下方 100 mm |
+| 侧片白色实心三角，默认左右两侧，可选单侧 | 边长 90 mm | 上下侧片拼缝下方 100 mm |
+
+水平偏移以裁片中点为零，前后端片正对该端向右为正，侧片向车尾为正。
+粗细从外边垂直向内量，需小于外边长的 `1 / (2√3)`。改变边长时最上顶点保持不动。
+脚本依据缝合编号匹配拼缝。多段端片按启用的缝线焊接修改器处理连接处。
+如果当前帧定位失败且已有烘焙，脚本会尝试在烘焙末帧定位，完成后恢复原帧。
+若缺少对应横缝、贴图确实超出布料或粗细无效，该件车衣保持原样。
+可关闭缺少参考缝线的标记后再应用其余标记。
+
+首次从旧版升级时保留开关、颜色和尺寸，定位按上表初始化，之后继续沿用上次成功应用的参数。
+参数保存在车衣的 `cc_triangle_config`。脚本复用同目录的 `101_reflective_strips.py`。
 
 ## 验证
 
@@ -327,6 +383,7 @@ Blender 检查（`--factory-startup`，不修改已保存的 Preferences 和场�
 ```powershell
 blender --background --factory-startup --python-exit-code 1 --python tests/blender/check_script_directories.py
 blender --background --factory-startup --python-exit-code 1 --python tests/blender/check_collision_exterior.py
+blender --background --factory-startup --python-exit-code 1 --python tests/blender/check_triangle_marks.py
 ```
 
 完整目标、物理原则和开发优先级见 [PROJECT_STARTUP.md](PROJECT_STARTUP.md)。

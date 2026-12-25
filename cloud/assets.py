@@ -126,7 +126,7 @@ def pack():
             ):
                 z.write(p, p.relative_to(OUT / "bundle"))
         for n in [
-            "service.py",
+            "service.py", "cloud_store.py",
             "index.html",
             "install.sh",
             "accept.py",

@@ -1,4 +1,4 @@
-"""用 Windows Adobe Illustrator 导出全部画板或按画板拆分 PDF。仅需 Python 标准库。"""
+"""用 Windows Adobe Illustrator 导出全部画板或按画板拆分 PDF。选取画板时使用 PyMuPDF 和 pypdf。"""
 import argparse
 import json
 from pathlib import Path
@@ -47,6 +47,23 @@ EXPORT = r"""
 """
 
 
+def _save_selected_pdf(pdf, target):
+    """避免 CorelDRAW 2026 读取空 PieceInfo 卡死，按实际尺寸导入大画布。"""
+    from io import BytesIO
+    from pypdf import PdfReader, PdfWriter
+    from pypdf.generic import NameObject, NumberObject
+
+    reader = PdfReader(BytesIO(pdf.tobytes(garbage=4, deflate=True)))
+    with PdfWriter() as writer:
+        for original in reader.pages:
+            page = writer.add_page(original, excluded_keys=["/PieceInfo"])
+            factor = page.user_unit
+            if factor != 1:
+                page.scale_by(factor)
+                page[NameObject("/UserUnit")] = NumberObject(1)
+        writer.write(target)
+
+
 def export(source, folder, mode, names, overwrite, selection=None):
     from urllib.parse import unquote
 
@@ -74,17 +91,14 @@ def export(source, folder, mode, names, overwrite, selection=None):
                         if selection[-1] > len(pdf) or (names and len(names) != len(pdf)):
                             raise ValueError("画板已变化，请重新打开 AI")
                         labels = names or [f"画板 {i+1}" for i in range(len(pdf))]
-                        for page in pdf:
-                            pdf.xref_set_key(page.xref, "PieceInfo", "null")
-                        pdf.xref_set_key(pdf.pdf_catalog(), "PieceInfo", "null")
                         if mode != "whole":
                             for index in selection:
                                 with pymupdf.open(stream=pdf.tobytes(), filetype="pdf") as single:
                                     single.select([index-1])
-                                    single.save(stage / f"board-{index}.pdf", garbage=4, deflate=True)
+                                    _save_selected_pdf(single, stage / f"board-{index}.pdf")
                         if mode != "split":
                             pdf.select([i-1 for i in selection])
-                            pdf.save(stage / "all.pdf", garbage=4, deflate=True)
+                            _save_selected_pdf(pdf, stage / "all.pdf")
                         return publish(stage, source, folder, mode, labels, overwrite, selection)
         # 同目录副本保留 AI 相对链接的解析位置。
         with tempfile.NamedTemporaryFile(dir=source.parent, suffix=".ai", delete=False) as tmp:

@@ -485,22 +485,106 @@ def svg_writer(root, scale, compact):
     return output, add
 
 
+def artwork_layer(el):
+    if el.tag.rsplit("}", 1)[-1] == "g":
+        for key in ("id", "data-name", "name", "{http://www.inkscape.org/namespaces/inkscape}label"):
+            match = re.fullmatch(r"(deco|dimensions?)(?:[-_ ]+\d+)?", el.get(key, "").strip(), re.I)
+            if match:
+                return "Deco" if match[1].lower() == "deco" else "Dimensions"
+
+
 def without_dimensions(root):
     """Exclude annotation groups before either recognition path indexes shapes."""
-    def is_dimensions(el):
-        if el.tag.rsplit("}", 1)[-1] != "g":
-            return False
-        return any(re.fullmatch(r"dimensions(?:[-_ ]+\d+)?", el.get(key, "").strip(), re.I)
-                   for key in ("id", "data-name", "name", "{http://www.inkscape.org/namespaces/inkscape}label"))
 
-    if not any(is_dimensions(el) for el in root.iter() if el is not root):
+    if not any(artwork_layer(el) for el in root.iter() if el is not root):
         return root
     clean = deepcopy(root)
     for parent in clean.iter():
         for child in list(parent):
-            if is_dimensions(child):
+            if artwork_layer(child):
                 parent.remove(child)
     return clean
+
+
+def carry_artwork(source, output, scale):
+    """Keep only marker vectors and measurements, outside the sewing geometry."""
+    layers = {key: ET.Element(f"{{{SVG}}}g", id=key) for key in ("Deco", "Dimensions")}
+    styles = {}
+    for el in source.iter():
+        if el.tag.rsplit("}", 1)[-1] == "style":
+            styles.update(re.findall(r"\.([\w-]+)\s*\{([^{}]+)\}", el.text or ""))
+
+    def visit(el, layer=None, transforms="", width=None):
+        tag = el.tag.rsplit("}", 1)[-1]
+        if tag not in {"svg", "g", "path", "polygon", "polyline", "line", "text"}:
+            return
+        css = ";".join([*(styles.get(k, "") for k in el.get("class", "").split()), el.get("style", "")])
+        props = dict(re.findall(r"([\w-]+)\s*:\s*([^;]+)", css))
+        if any(props.get(k, el.get(k, "")).strip() == v
+               for k, v in (("display", "none"), ("visibility", "hidden"), ("opacity", "0"))):
+            return
+        layer = artwork_layer(el) or layer
+        transforms = (transforms + " " + el.get("transform", "")).strip()
+        width = props.get("stroke-width", el.get("stroke-width", width))
+        if tag in {"svg", "g"}:
+            for child in el:
+                visit(child, layer, transforms, width)
+        elif layer:
+            attrs = {k: v for k, v in el.items() if k in {"d", "points", "x", "y", "x1", "y1", "x2", "y2"}}
+            if tag == "path":
+                try:
+                    segments = parse_path(attrs.get("d", ""), allow_closed_subpaths=True, open_stroke=True)
+                except ValueError:
+                    if layer == "Deco":
+                        print("跳过无法读取的 Deco 路径，请在 Illustrator 中展开为贝塞尔曲线。")
+                    return
+                if not segments:
+                    return
+                # Ignore converted type outlines and arrowheads. Keep straight
+                # extension lines and the two Beziers of each half-circle.
+                if layer == "Dimensions" and len(segments) != 1 and not (
+                        len(segments) <= 6 and any(c for _, _, c in segments)):
+                    return
+                parts = []
+                for segment in segments:
+                    if not parts or not near(parts[-1][-1][1], segment[0]):
+                        parts.append([])
+                    parts[-1].append(segment)
+                attrs["d"] = " ".join(map(path_data, parts))
+            if tag == "polygon" and layer == "Dimensions":
+                return
+            if tag == "text" and not re.fullmatch(r"\s*[\d.]+\s*(?:cm|mm)?\s*", "".join(el.itertext()), re.I):
+                return
+            child = ET.SubElement(layers[layer], f"{{{SVG}}}{tag}", attrs)
+            if tag == "text":
+                child.text = "".join(el.itertext()).strip()
+            if transforms:
+                child.set("transform", transforms)
+            if width:
+                child.set("stroke-width", width.strip())
+
+    visit(source)
+    if not len(layers["Deco"]) and not any(re.match(r"\s*m.*[csqa]", p.get("d", ""), re.I | re.S)
+                                            for p in layers["Dimensions"]):
+        return
+    # Match the panel export's viewport conversion, including Large Canvas.
+    if __package__:
+        from .reconstructed_layout import millimetre_pieces
+    elif __name__ == "__main__":
+        from reconstructed_layout import millimetre_pieces
+    else:
+        from scripts.illustrator.reconstructed_layout import millimetre_pieces
+    units = ET.Element("svg", {**source.attrib, **physical_size(source, scale)})
+    origin, unit = (0, 0), (1, 1)
+    if units.get("viewBox"):
+        origin, unit, _ = millimetre_pieces(units, {"a": [(origin, unit, None)]})["a"][0]
+    sx, sy = (b-a for a, b in zip(origin, unit))
+    defs = ET.SubElement(output, f"{{{SVG}}}defs", id="cc-mark-layers")
+    if output.get("data-stitch-layout") == "reconstructed-mm":
+        defs.set("data-to-panel", f"matrix({sx} 0 0 {sy} {origin[0]} {origin[1]})")
+    else:
+        defs.set("data-mm-per-unit", str(sx))
+    defs.extend(layer for layer in layers.values() if len(layer))
 
 
 def pattern_graph(root, front="right", scale=10.0, compact=False):
@@ -517,7 +601,16 @@ def convert_tree(root, front="right", scale=10.0, *, compact=False, feedback=Non
                  ai_model=None, confirm_ai=None, confirm_trial=None, editor=None, manual=False):
     if front not in {"left", "right"}:
         raise ValueError("front must be left or right")
-    root = without_dimensions(root)
+    clean = without_dimensions(root)
+    output = _convert_panels(clean, front, scale, compact, feedback, ai_model, confirm_ai,
+                             confirm_trial, editor, manual)
+    if clean is not root:
+        carry_artwork(root, output, scale)
+    return output
+
+
+def _convert_panels(root, front, scale, compact, feedback, ai_model, confirm_ai,
+                    confirm_trial, editor, manual):
     graph = None
     try:
         graph = pattern_graph(root, front, scale, compact)
@@ -529,14 +622,32 @@ def convert_tree(root, front="right", scale=10.0, *, compact=False, feedback=Non
             raise ValueError("需要配对编辑器")
         return graph.compile(editor(graph, reason), feedback)
 
+    def unresolved_seams(error):
+        if ai_model and (confirm_ai is None or confirm_ai(str(error))):
+            if __package__:
+                from .ai_sewing import convert_svg
+            elif __name__ == "__main__":
+                from ai_sewing import convert_svg
+            else:
+                from scripts.illustrator.ai_sewing import convert_svg
+            try:
+                return convert_svg(root, front, ai_model, feedback, drawing_contour_reader,
+                                   lambda: svg_writer(root, scale, compact))
+            except ValueError as failure:
+                if graph and editor:
+                    return pair(f"{error}\nGPT 分析未通过：{failure}")
+                raise
+        if graph and editor:
+            return pair(str(error))
+        raise error
+
     if manual:
         return pair("")
     if graph and graph.path.is_file():
         try:
             return graph.solve(feedback)
         except ValueError as error:
-            if editor: return pair(str(error))
-            raise
+            return unresolved_seams(error)
 
     # Existing garment solvers retain their geometric constraints and IDs.
     # Unknown layouts go through the count-independent graph, never through
@@ -550,19 +661,10 @@ def convert_tree(root, front="right", scale=10.0, *, compact=False, feedback=Non
                 return graph.solve(feedback)
             except ValueError as unresolved:
                 if editor:
-                    return pair(str(unresolved) + "。" + str(error))
+                    return unresolved_seams(ValueError(f"{unresolved}。{error}"))
                 if not ai_model and len(graph.mm) != 3:
                     raise ValueError(f"{error}\n{unresolved}。可用 --pair 手动配对。") from error
-        if not ai_model or (confirm_ai is not None and not confirm_ai(str(error))):
-            raise
-        if __package__:
-            from .ai_sewing import convert_svg
-        elif __name__ == "__main__":
-            from ai_sewing import convert_svg
-        else:
-            from scripts.illustrator.ai_sewing import convert_svg
-        return convert_svg(root, front, ai_model, feedback, drawing_contour_reader,
-                           lambda: svg_writer(root, scale, compact))
+        return unresolved_seams(error)
     if feedback is not None:
         feedback.update(local)
     return output
@@ -750,7 +852,7 @@ def source_tree(source, board=None, interactive=False):
         # A PDF-compatible page may omit hidden geometry. Only a single
         # unambiguous candidate on a production layer is eligible for fallback.
         named = [g for g in candidates if g.get("data-layer") in {"panel","01_panel","panels","pattern-pieces"}]
-        if len(named)==1 and len(named[0])>=3:
+        if len(named)==1 and len(without_dimensions(named[0]))>=3:
             return named[0]
         if not named:
             good=[]
@@ -908,7 +1010,6 @@ def main(*, include_svg=False, compact=False, choose_output=False):
     parser.add_argument("--trial-cap", action="store_true", help="Allow a local paired-crescent trial with a resized rectangular end panel")
     parser.add_argument("--ai", action="store_true", help="Only if local conversion fails, send SVG source (including text and layer names) to OpenAI")
     args = parser.parse_args()
-    ai_model = (os.getenv("OPENAI_SEWING_MODEL") or "gpt-5.4") if args.ai else None
     interactive = not args.input or (choose_output and not args.output and args.output_dir is None)
 
     def input_error(reason):
@@ -971,6 +1072,18 @@ def main(*, include_svg=False, compact=False, choose_output=False):
         return edit(graph, source.name, reason)
 
     # A directory conversion must not stop at modal dialogs for every file.
+    offer_ai = (interactive and len(sources) == 1 and not args.pair
+                and not any(Path(value).is_dir() for value in args.input))
+    ai_model = (os.getenv("OPENAI_SEWING_MODEL") or "gpt-5.4") if args.ai or offer_ai else None
+
+    def ask_ai(reason):
+        from tkinter import messagebox
+        return messagebox.askyesno("允许 GPT 分析缝位？",
+            f"{source.name}\n本地未能确定缝位：{reason[:400]}\n\n"
+            f"允许将本文件的 SVG（含文字、图层名）和轮廓测量数据发送至 OpenAI "
+            f"（{ai_model}）分析缝位吗？最多请求两次，可能产生 API 费用。\n"
+            "选择“否”不发送数据，有可用裁片时进入手动配对。", default="no")
+
     editor = edit_local if args.pair or args.board == 0 or (interactive and len(sources)==1 and not args.ai) else None
     destinations = {}
     for source in sources:
@@ -981,11 +1094,11 @@ def main(*, include_svg=False, compact=False, choose_output=False):
     if set(destinations).intersection(sources):
         input_error("导出位置与输入文件相同，请选择其他文件名。")
     if __package__:
-        from .sewing_feedback import batch_overview, summarize
+        from .sewing_feedback import adjustment_summary, batch_overview, summarize
     elif __name__ == "__main__":
-        from sewing_feedback import batch_overview, summarize
+        from sewing_feedback import adjustment_summary, batch_overview, summarize
     else:
-        from scripts.illustrator.sewing_feedback import batch_overview, summarize
+        from scripts.illustrator.sewing_feedback import adjustment_summary, batch_overview, summarize
 
     results = []
     for target, source in destinations.items():
@@ -995,7 +1108,8 @@ def main(*, include_svg=False, compact=False, choose_output=False):
             output = convert_file(source, target, args.front, args.scale,
                                   overwrite=not args.no_overwrite, compact=compact, feedback=feedback,
                                   confirm_trial=(lambda changes: True) if args.trial_cap else (ask_trial if interactive else None),
-                                  ai_model=ai_model, editor=editor, manual=args.pair, board=args.board)
+                                  ai_model=ai_model, confirm_ai=ask_ai if offer_ai else None,
+                                  editor=editor, manual=args.pair, board=args.board)
         except (ValueError, OSError, ET.ParseError) as error:
             results.append(dict(source=str(source), status="failed", error=str(error)))
             print(f"FAILED {source.name}: {error}", flush=True)
@@ -1003,13 +1117,16 @@ def main(*, include_svg=False, compact=False, choose_output=False):
             results.append(dict(source=str(source), status="replaced" if replaced else "created",
                                 output=str(output)))
             groups = ET.parse(output).getroot()
-            panels, seams, hems = (len(g) for g in groups)
+            panels, seams, hems = (len(g) for g in groups[:3])
             if feedback:
-                details = summarize(feedback, groups[1], output, groups=groups, overwrite=not args.no_overwrite)
+                summarize(feedback, groups[1], output, groups=groups, overwrite=not args.no_overwrite)
                 results[-1]["feedback"] = feedback
-                print(details, flush=True)
-            print(f"{'Replaced' if replaced else 'Created'} {output}: "
-                  f"{panels} PANEL, {seams} SEAM ({seams//2} pairs), {hems} HEM", flush=True)
+                prefix = f"{source.name}  " if len(sources) > 1 else ""
+                print(prefix + adjustment_summary(feedback), flush=True)
+                for warning in feedback["warnings"]:
+                    print(prefix + warning, flush=True)
+            else:
+                print(f"已导出 {output.name}", flush=True)
     if len(sources) > 1:
         output_dir.mkdir(parents=True, exist_ok=True)
         report = output_dir / "batch_report.json"
@@ -1022,7 +1139,8 @@ def main(*, include_svg=False, compact=False, choose_output=False):
             except OSError as error:
                 print(f"批量 HTML 未保存，{error}")
     failed = sum(r["status"] == "failed" for r in results)
-    print(f"Created {len(results)-failed}/{len(results)}; failed {failed}")
+    if len(results) > 1:
+        print(f"成功 {len(results)-failed} 个，失败 {failed} 个")
     if interactive:
         from tkinter import messagebox
         # Open only the HTML produced by this run. Never open stale reports.

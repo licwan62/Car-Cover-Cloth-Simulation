@@ -3,6 +3,7 @@
 import hashlib
 import json
 import re
+import runpy
 import textwrap
 from pathlib import Path
 from typing import ClassVar
@@ -269,7 +270,7 @@ CLASSES = (CC_OT_vehicle_append, CC_OT_vehicle_browse, CC_PT_vehicle_library)
 
 
 def register():
-    global _icons, _stamp
+    global _icons, _stamp, _parking
     _icons = bpy.utils.previews.new()
     _stamp = None
     wm = bpy.types.WindowManager
@@ -280,9 +281,14 @@ def register():
     wm.cc_page = bpy.props.IntProperty(min=0, options={"SKIP_SAVE"})
     for cls in CLASSES:
         bpy.utils.register_class(cls)
+    _parking = runpy.run_path(
+        str(Path(__file__).resolve().parents[1] / "blender/performance/parking_compare.py")
+    )
+    _parking["register"](read_item, lambda: ROOT)
 
 
 def unregister():
+    _parking["unregister"]()
     for cls in reversed(CLASSES):
         bpy.utils.unregister_class(cls)
     wm = bpy.types.WindowManager

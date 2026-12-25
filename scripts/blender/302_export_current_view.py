@@ -192,7 +192,7 @@ class CC_OT_export_current_view(bpy.types.Operator, ExportHelper):
     samples: bpy.props.IntProperty(name="最大采样", default=8, min=1, max=1024)
 
     fit_check: bpy.props.BoolProperty(name="套车检查", default=True,
-        description="车衣网格按距车身远近着色，橙线标出下摆。普通网格按原方式导出")
+        description="绿近身，蓝悬空，紫折痕，橙红表示估算拉伸，橙线标出下摆。无平面参照时省略拉伸")
     open_folder: bpy.props.BoolProperty(name="导出后打开目录", default=True)
 
     def invoke(self, context, event):

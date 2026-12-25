@@ -56,6 +56,20 @@ def append_car(model):
         abs(max(car.dimensions) * 1000 - float(model["length_mm"])) < 3,
         "模型尺寸与索引不符，请核对模型及单位",
     )
+    correction = model.get("calibration")
+    if correction and model.get("vehicle_id") == correction["dimension_id"]:
+        target = correction["length_mm"]
+        ratio = target / model["length_mm"]
+        require(
+            model.get("sha256") == correction["source_sha256"]
+            and (model.get("vehicle") or {}).get("length_mm") == target
+            and 0.90 <= ratio <= 1.10,
+            "车身或规格已改变，请复核模型校准值",
+        )
+        car.scale *= ratio
+        car["calibration_ratio"] = ratio
+        bpy.context.view_layer.update()
+        require(abs(max(car.dimensions) * 1000 - target) < 3, "模型等比校准失败")
     car["library_source"] = model["file"]
     return car
 
@@ -75,18 +89,20 @@ def snapshot(obj, name):
 
 def main():
     car = append_car(job["model"])
+    mirror_mode = job.get("mirror_mode", "KEEP")
     shell = runpy.run_path(str(SCRIPTS / "200_collision_exterior.py"))["main"](
-        ignore_mirrors=True
+        mirror_mode=mirror_mode
     )
     require(
-        shell["cc_source_vehicle"] == car and shell["ignore_mirrors"], "外包络生成失败"
+        shell["cc_source_vehicle"] == car and shell["mirror_mode"] == mirror_mode, "外包络生成失败"
     )
     shell["cc_axis_local"] = tuple(
         shell.matrix_world.inverted_safe().to_3x3() @ Vector((0, 1, 0))
     )
     print("PROXY", shell.name, shell["mirror_cells_removed"], flush=True)
     workflow = runpy.run_path(str(SCRIPTS / "000_svg_to_cloth.py"))
-    cloth = workflow["run_workflow"](ROOT / job["pattern"]["file"], vehicle_only=True)
+    cloth = workflow["run_workflow"](ROOT / job["pattern"]["file"], vehicle_only=True,
+                                     front_mode="MODEL" if job.get("reverse") else "AUTO")
     require(cloth.get("cc_vehicle") == shell, "版型未关联到指定外包络，已中止")
     colliders = [
         o
@@ -126,7 +142,12 @@ def main():
                     float(np.median(vertices[ids, 2]) - body[:, 2].min()) * 1000
                 )
     metrics = {
+        "scene": bpy.context.scene.name,
+        "layer": bpy.context.view_layer.name,
+        "cloth": cloth.name,
+        "vehicle": car.name,
         "hem": hems,
+        "mirror_mode": shell["mirror_mode"],
         "mirror_cells": shell["mirror_cells_removed"],
         "frame": cache.frame_end,
         "pin": mod.settings.pin_stiffness,

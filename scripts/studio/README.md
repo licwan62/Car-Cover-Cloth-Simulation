@@ -4,6 +4,8 @@
 
 需要 Python 3.11+、Blender 5.2 与项目原有自动化运行环境。可用 BLENDER_EXE 指定程序路径。示例从仓库根目录执行。
 
+新烘焙使用「模拟折叠」碰撞壳。识别到一对外后视镜时，镜壳向内收至接近同侧轮拱外沿。原车网格保留展开的后视镜，可能露出车衣。复用旧缓存会沿用原碰撞结果。
+
 ```powershell
 python -X utf8 scripts/studio/fit.py --model "blender/vehicle-library/m-6e12c94bff37f63e5449/2022 Mercedes-Benz S-Class Maybach Sedan.blend" --svg "SVG/缝纫版型/三厢/3XXL_0915_sewing.svg"
 ```
@@ -16,7 +18,7 @@ python -X utf8 scripts/studio/fit.py --model "blender/vehicle-library/m-6e12c94b
 | --baked "…/result.blend" | 复用同一车型、几何、SVG 和方向的缓存，只调整商品图 |
 | --white | 白底棚拍，默认灰底 |
 | --tape-mm 23 | 调整蓝色包边的名义宽度 |
-| --eva-bend 5 | EVA 相对柔软基准值 20 的抗弯倍数，默认 5 对应抗弯参数 100，范围 1–5。更换倍数需要重新模拟。旧版防冰雹缓存按 1.35 读取 |
+| --eva-bend 16 | 灰色泡沫缝边相对基准值 20 的抗弯倍数，范围 1–16。默认末帧缝边抗弯 320，向内 200 mm 逐渐降至大面值（crisp 为 75.2，soft 为 65）。旧缓存需重新烘焙才会应用 V37 |
 | --edge-mm 35 | 新模拟目标网格间距，可选 30、35、40、50 mm。分片重构版型保留原 SVG 的针位，仅加密内部。每点质量按间距平方缩放 |
 | --drape crisp | 牛津布默认硬挺，末帧抗弯 32、剪切 125。soft 使用原柔软参数 20 和 65。复用时自动读取缓存设定 |
 | --triangles 1 | 给牛津布叠加可调的三角形折面。取值 0–2。单独设为 0 可直接查看纯物理结果 |
@@ -45,7 +47,7 @@ python -X utf8 scripts/studio/fit.py --model "blender/vehicle-library/m-6e12c94b
 使用单车默认值 2022 Maybach 的示例命令如下。
 
 ```powershell
-python -X utf8 scripts/studio/fit.py --svg "SVG/缝纫版型/S5_HAIL-成品_sewing.svg" --width 2600 --samples 64 --angle 52 --elevation 10 --tape-mm 21 --edge-mm 35 --eva-bend 5 --oxford silver
+python -X utf8 scripts/studio/fit.py --svg "SVG/缝纫版型/S5_HAIL-成品_sewing.svg" --width 2600 --samples 64 --angle 52 --elevation 10 --tape-mm 21 --edge-mm 35 --eva-bend 16 --oxford silver
 ```
 
 S5 上的实心反光三角为可选渲染装饰。更换材质标记后重新烘焙。纯牛津布旧缓存不能替代 EVA 分片缓存。

@@ -1,3 +1,4 @@
+import cloud_store
 """Versioned, additive catalog exchange. No filesystem paths in device messages."""
 
 import json, hashlib, base64, io, re, time, secrets
@@ -46,6 +47,7 @@ def plan(db, data, root):
             manifest=manifest(data),
             previews={
                 i: x.get("preview_sha")
+                or cloud_store.lookup("images",x["image"])
                 or sha((root / "images" / x["image"]).read_bytes())
                 for i, x in data["models"].items()
             },
@@ -71,7 +73,7 @@ def push(db, data, d):
                 if im.format != "WEBP" or im.width * im.height > 12000000:
                     abort(400)
                 im.load()
-            db.execute("insert or ignore into previews values(?,?)", (key, b))
+            db.execute("insert or ignore into previews values(?,?)", (key, cloud_store.pack(b)))
         return dict(ok=True)
     else:
         if d["a0"] != data["a0"] or d["engine"] != data["engine"]:

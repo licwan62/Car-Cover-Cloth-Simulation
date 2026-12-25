@@ -6,7 +6,7 @@ import runpy
 import bpy
 
 
-def collect(context, preset):
+def collect_steps(context, preset):
     targets, skipped = [], []
     for obj in context.scene.objects:
         if obj.type != 'MESH':
@@ -14,6 +14,7 @@ def collect(context, preset):
         cloths = [m for m in obj.modifiers if m.type == 'CLOTH']
         if not cloths:
             continue
+        yield
         reason = preset['collision_proxy_reason'](obj)
         if not reason:
             if len(cloths) != 1:
@@ -39,19 +40,31 @@ class CC_OT_apply_scene_cloth(bpy.types.Operator):
 
     bl_idname = "cc.apply_scene_cloth"
     bl_label = "批量应用最新布料预设"
-    bl_options = {'UNDO'}
+    bl_options = {'UNDO', 'BLOCKING'}
 
     def execute(self, context):
-        if context.mode != 'OBJECT' or context.screen.is_animation_playing:
-            self.report({'WARNING'}, "请先暂停播放并切换到物体模式")
-            return {'CANCELLED'}
         preset = runpy.run_path(str(Path(__file__).with_name("003_cloth_setup.py")))
-        targets, skipped = collect(context, preset)
+        try:
+            self._job = preset['ClothJob'](context, self._steps(preset))
+            return self._job.start(self, context)
+        except Exception as error:
+            self.report({'ERROR'}, str(error))
+            return {'CANCELLED'}
+
+    def modal(self, context, event):
+        return self._job.tick(self, context, event)
+
+    def cancel(self, context):
+        if hasattr(self, "_job"):
+            self._job.close()
+
+    def _steps(self, preset):
+        context = bpy.context
+        targets, skipped = yield from collect_steps(context, preset)
         for message in skipped:
             print("[CC Cloth] 跳过", message)
         if not targets:
-            self.report({'WARNING'}, skipped[0] if skipped else "当前场景没有布料物体")
-            return {'CANCELLED'}
+            return skipped[0] if skipped else "当前场景没有布料物体"
 
         layer = context.view_layer
         members = set(targets)
@@ -72,18 +85,18 @@ class CC_OT_apply_scene_cloth(bpy.types.Operator):
             for option in ("cc_fast", "cc_vehicle_only", "cc_level"):
                 if option not in obj:
                     obj[option] = True
-        with context.temp_override(selected_objects=targets):
-            preset['main']()
+        yield from preset['setup_steps'](candidates=targets)
 
         message = (f"{preset['PRESET_NAME']} 已应用 {len(targets)} 件，"
                    f"选中 {len(selected)} 件。请从起始帧重新播放")
         if skipped:
             message += f"。跳过 {len(skipped)} 件，首个为 {skipped[0]}"
-        self.report({'WARNING'} if skipped else {'INFO'}, message)
-        return {'FINISHED'}
+        return message
 
 
 if __name__ == "__main__":
+    if bpy.app.driver_namespace.get("_cc_cloth_modal_job"):
+        raise RuntimeError("已有车衣任务运行中")
     previous = getattr(bpy.types, CC_OT_apply_scene_cloth.__name__, None)
     if previous:
         bpy.utils.unregister_class(previous)

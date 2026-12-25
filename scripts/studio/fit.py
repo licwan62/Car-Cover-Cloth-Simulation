@@ -24,7 +24,7 @@ SVG_ROOT = ROOT / "SVG/缝纫版型"
 DEFAULT_CAR = (
     LIBRARY / "m-6e12c94bff37f63e5449/2022 Mercedes-Benz S-Class Maybach Sedan.blend"
 )
-EVA_BEND = 5.0
+EVA_BEND = 16.0
 
 
 def fingerprint(path):
@@ -182,7 +182,7 @@ def main(argv=None):
         "--eva-bend",
         type=float,
         default=EVA_BEND,
-        help="EVA 抗弯刚度相对基准值 20 的倍数 1–5",
+        help=f"泡沫抗弯刚度相对基准值 20 的倍数 1–{EVA_BEND:g}",
     )
     ap.add_argument("--gathers", type=float, default=0, help="下摆展示褶皱强度 0–2")
     ap.add_argument("--triangles", type=float, help="牛津布三角折面 0–2，0 关闭")
@@ -210,7 +210,7 @@ def main(argv=None):
         480 <= args.width <= 8192
         and 1 <= args.samples <= 2048
         and 0 <= args.creases <= 2
-        and 1 <= args.eva_bend <= 5
+        and 1 <= args.eva_bend <= EVA_BEND
         and 0 <= args.gathers <= 2
         and 0 <= args.triangles <= 2
         and 0 <= args.smooth <= 40
@@ -218,7 +218,7 @@ def main(argv=None):
         and -180 <= args.angle <= 180
         and 0 < args.elevation < 85
     ):
-        ap.error("请检查渲染参数、EVA 抗弯倍数（1–5）或褶皱强度（0–2）")
+        ap.error(f"请检查渲染参数、泡沫抗弯倍数（1–{EVA_BEND:g}）或褶皱强度（0–2）")
     job = inputs(args.model, args.svg, args.reverse, args.eva_bend)
     job["edge_mm"] = args.edge_mm or 35
     job["drape"] = args.drape or "crisp"

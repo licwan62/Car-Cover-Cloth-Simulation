@@ -1,0 +1,272 @@
+body{margin:0}
+#vehicle-app{background:var(--wp-bg);min-height:calc(100dvh - var(--sx-top,0px));font-variant-numeric:tabular-nums;--muted:var(--wp-muted);--line:var(--wp-line);--accent:var(--wp-accent)}
+#vehicle-app :is(h1,h2){margin:0;line-height:1.32;letter-spacing:-.02em}
+#vehicle-app h1{font-size:21px;margin-right:16px}
+#vehicle-app h2{font-size:16px}
+#vehicle-app button:not(.wp-btn){cursor:pointer;background:none;border:0;color:inherit;font:inherit}
+#vehicle-app :focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+#vehicle-app .push{margin-left:auto}
+#vehicle-app header{padding:15px 22px;border-bottom:1px solid var(--line);background:var(--wp-card);gap:10px}
+.logo{width:30px;color:var(--accent)}
+.app{display:grid;grid-template-columns:clamp(310px,25vw,390px) minmax(0,1fr);gap:18px;padding:18px;align-items:start}
+#vehicle-app :is(aside,.panel){border:1px solid var(--line);border-radius:14px;background:var(--wp-card);overflow:hidden;box-shadow:0 2px 5px #15254305}
+#vehicle-app aside{position:sticky;top:calc(var(--sx-top,0px) + 12px)}
+.top,.bar,.tools,.vehicle,.entry,.item,.legend,.legend span,.modes,.metrics{display:flex;align-items:center;gap:10px}
+.top,.tools,.bar{padding:13px 17px;min-height:62px;flex-wrap:wrap}
+.top,.tools{border-bottom:1px solid var(--line)}
+#order{max-width:108px}
+#vehicle-app :is(#order,#align){font-size:13px;padding:4px 6px;min-height:32px}
+#vehicle-app small,.sub,#info{display:block;color:var(--muted);font-size:12px}
+#catalog{max-height:calc(100dvh - var(--sx-top,0px) - 226px);min-height:145px;overflow:auto;scrollbar-width:thin}
+.entry{gap:0;border-bottom:1px solid var(--line)}
+.entry:last-child{border:0}
+.entry:hover{background:var(--wp-head)}
+.entry[data-on=true]{background:var(--wp-light)}
+#catalog .item{flex:1;min-width:0;padding:12px 4px 12px 16px;text-align:left}
+.check{width:17px;height:17px;line-height:15px;text-align:center;border:1px solid var(--muted);border-radius:5px;flex:none}
+[data-on=true] .check{background:var(--wp-brand);color:white;border-color:transparent}
+.desc{min-width:0}
+.desc strong{font-weight:600;display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#catalog small{margin-top:3px}
+#vehicle-app :is(.detail,.link){font-size:13px;color:var(--muted);border-radius:6px;padding:6px 8px;white-space:nowrap}
+#catalog .detail{margin-right:8px;color:var(--accent);min-height:38px}
+#vehicle-app :is(.detail,.link):hover{color:var(--accent);background:var(--wp-light);text-decoration:underline}
+#vehicle-app .wp-foot{justify-content:space-between;padding:10px 15px;border-top:1px solid var(--line)}
+#vehicle-app main{min-width:0}
+.panel+.panel{margin-top:16px}
+.tools h2{margin-right:10px!important}
+.modes{gap:2px;background:var(--wp-bg);padding:3px;border-radius:9px}
+#vehicle-app .modes button{padding:5px 12px;font-size:13px;border-radius:6px;color:var(--muted)}
+#vehicle-app .modes .on{background:var(--wp-card);color:var(--accent);font-weight:600;box-shadow:0 1px 4px #0b24441c}
+.plot{background:linear-gradient(120deg,#12283d,#101d30);padding:16px 18px 10px;display:flex;flex-direction:column}
+.legend{gap:5px 20px;flex-wrap:wrap;color:#eff6ff;font-size:13px}
+.legend span{gap:7px}
+.dot{width:9px;height:9px;border-radius:50%;display:inline-block;flex:none}
+#drawing{width:100%;height:clamp(250px,32vh,430px);cursor:crosshair;margin-top:10px}
+#drawing text{fill:#a9bed1;font:12px "Segoe UI",sans-serif}
+#guide{order:3;text-align:center;font-size:12px;color:#bed1e5;min-height:20px}
+.bar{gap:4px}
+.bar .sub{margin-left:10px}
+.scroll{overflow:auto}
+#vehicle-app .wp-data :is(th,td){text-align:right}
+#vehicle-app .wp-data :is(th,td):first-child{text-align:left;white-space:normal}
+.wp-data tr:last-child td{border-bottom:0}
+.vehicle img{width:72px;height:40px;object-fit:contain}
+.vehicle b{font-weight:600}
+.wp-data strong{font-size:16px;font-weight:600}
+#vehicle-app .plus{color:#ac520e}
+#vehicle-app .minus{color:#1875a8}
+html[data-site-theme=dark] #vehicle-app .plus{color:#ffb475}
+html[data-site-theme=dark] #vehicle-app .minus{color:#87cbff}
+.tag{padding:4px 8px;border-radius:6px;background:var(--wp-light);color:var(--accent);font-size:12px}
+#info{margin:12px 4px 0}
+.notice{padding:20px;color:var(--muted)}
+#message{position:fixed;bottom:12vh;left:50%;transform:translateX(-50%);background:#102439;color:white;border-radius:10px;padding:12px 18px;z-index:9999;width:max-content;max-width:94vw}
+#drawer{--away:translateX(100%);transform:var(--away);transition:transform .21s cubic-bezier(.4,0,.8,.2),display .21s allow-discrete,overlay .21s allow-discrete}
+#drawer[open]{transform:none;transition:transform .29s cubic-bezier(.2,.78,.18,1)}
+#drawer::backdrop{background:#0b182b66;opacity:0;transition:opacity .21s,display .21s allow-discrete,overlay .21s allow-discrete}
+#drawer[open]::backdrop{opacity:1}
+@starting-style{#drawer[open]{transform:var(--away)}#drawer[open]::backdrop{opacity:0}}
+#inside{display:flex;flex-direction:column;min-height:0;flex:1}
+#inside .wp-layer-head,#inside .bottom{flex:none;background:var(--wp-card)}
+#inside .wp-layer-body{flex:auto}
+#inside .preview{background:var(--wp-head);border-radius:12px;padding:15px;margin-bottom:18px}
+.preview img{display:block;width:100%;height:clamp(105px,18vh,190px);object-fit:contain}
+#inside .wp-layer-body h2{font-size:21px}
+.metrics{padding:17px 0;border-bottom:1px solid var(--line)}
+.metrics div{flex:1}
+.metrics b{font-size:20px;font-weight:600}
+#inside .wp-fields{margin-bottom:0}
+.bottom{padding:16px 22px calc(16px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+.bottom button{width:100%;min-height:42px}
+@media(prefers-reduced-motion:reduce){#drawer,#drawer::backdrop{transition:none!important}}
+@media(max-width:1150px){.app{padding:12px;gap:12px}.vehicle img{display:none}#vehicle-app .wp-data :is(td,th){padding-inline:8px}.bar .sub{display:none}#vehicle-app header{gap:6px;padding:12px}.tools h2{display:none}}
+@media(max-width:960px){.app{display:block}#vehicle-app aside{position:static;margin-bottom:12px}#catalog{max-height:192px}#vehicle-app .wp-find{order:3;flex:1 1 100%;max-width:none}#vehicle-app header{flex-wrap:wrap}.top,.bar,.tools{padding:10px 12px;min-height:48px}#catalog .item{padding-block:10px}}
+@media(max-width:760px){
+#drawer{--away:translateY(100%)}#inside{flex:0 1 auto;max-height:88dvh}
+#vehicle-app header{display:grid;grid-template-columns:1fr 1fr auto;gap:7px}
+#vehicle-app h1{font-size:17px;grid-area:1/1/2/3;margin:0}
+.logo{display:none}#copy{grid-area:1/2;justify-self:end;font-size:0;gap:0;width:36px}
+#download{grid-area:1/3;font-size:12px;padding:5px 7px}
+#vehicle-app .wp-find{grid-area:2/1/3/4}
+#kind,#size,#reset{grid-row:3;padding-inline:5px;font-size:13px}
+.app{padding:8px}#catalog{max-height:155px}.tools{gap:6px}
+#vehicle-app .modes button{padding:6px;font-size:12px}
+#vehicle-app #align{font-size:12px;padding-inline:2px}
+.plot{padding:12px 9px}.legend{font-size:11px;gap:4px 10px}.legend span{width:calc(50% - 5px);align-items:baseline}
+#drawing{height:190px}#drawing text{font-size:10px}
+#vehicle-app .bar h2{font-size:14px}#vehicle-app .bar .link{padding-inline:3px;font-size:12px}
+.wp-data,.wp-data tbody{display:block;width:100%}.wp-data thead{display:none}
+.wp-data tr[data-slot]{display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid var(--line);padding:10px 6px;align-items:center}
+#vehicle-app .wp-data td{border:0;text-align:left;padding:4px 8px}
+.wp-data td:first-child{grid-column:1/3}.wp-data td:nth-child(2){justify-self:end}
+.wp-data td:nth-child(3):before{content:"车长 mm"}.wp-data td:nth-child(4):before{content:"车宽 mm"}.wp-data td:nth-child(5):before{content:"车高 mm"}
+.wp-data td:before{display:block;color:var(--muted);font-size:11px}
+.wp-data td:last-child{grid-column:1/-1;justify-self:end}
+#vehicle-app .wp-foot{padding:7px 12px}
+}
+@media(max-width:370px){#examples{display:none}#vehicle-app #align{margin-left:0}.legend span{width:auto}#catalog .item{padding-left:9px}}
+html[data-sx-search=on]:has(#sx .sx-search input) #vehicle-app header .wp-find{display:none}
+@media(max-width:760px){html[data-sx-search=on]:has(#sx .sx-search input) #vehicle-app :is(#kind,#size,#reset){grid-row:2}}
+#vehicle-app #catalog .detail{color:var(--accent)}
+#scene3d{height:clamp(320px,48vh,640px);width:100%;position:relative}
+#scene3d canvas{display:block;width:100%;height:100%;cursor:grab;touch-action:none}
+#scene3d canvas:active{cursor:grabbing}
+#vehicle-app #focus3d{max-width:min(170px,48%);font-size:13px}
+#vehicle-app #home3d{font-size:13px;padding:4px 9px}
+@media(max-width:760px){#scene3d{height:320px}#vehicle-app #focus3d{max-width:115px}}
+#short3d{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:10px 17px;border-bottom:1px solid var(--line)}
+#vehicle-app kbd{font:600 12px/1.35 "Segoe UI",sans-serif;display:inline-block;text-align:center;min-width:18px;padding:0 4px;color:inherit;border-radius:4px;border:1px solid var(--line);background:var(--wp-card)}
+#vehicle-app #short3d .on{color:var(--accent);background:var(--wp-light)}
+#vehicle-app #short3d .modes button{display:flex;align-items:center;gap:6px;padding:5px 9px}
+#legend .selected{text-decoration:underline;text-underline-offset:5px}
+#legend .dimmed{opacity:.42}
+#vehicle-app #scene3d canvas:focus{outline:none}
+#vehicle-app #scene3d canvas:focus-visible{outline:1px solid #7ebcff;outline-offset:-1px}
+@media(max-width:760px){#short3d{padding:8px;gap:5px}#vehicle-app #short3d .modes button{padding:5px;gap:3px}#vehicle-app #short3d>.wp-btn{padding:5px 7px;font-size:12px}}
+@media(max-width:540px){#vehicle-app #short3d kbd,#home3d kbd{display:none}#vehicle-app #short3d .modes button{padding:7px}#vehicle-app #short3d .modes:nth-child(2) kbd{display:inline-block}}
+#mobileTop,#summaryBar{display:none}
+#vehicle-app #drawing .measure{font-size:13px;font-weight:600;font-family:"Segoe UI","Microsoft YaHei",sans-serif}
+#vehicle-app #marks{min-height:34px;padding:4px 7px;font-size:13px}
+@media(max-width:960px){
+ #vehicle-app header,#vehicle-app .bar,#vehicle-app .logo{display:none}
+ #mobileTop,#summaryBar{display:flex;align-items:center;justify-content:space-between;padding:10px 15px;gap:8px}
+ #mobileTop{background:var(--wp-card);font-size:17px}
+ html[data-workspace]:has(#sx .sx-top .sx-more) #mobileTop{display:none}
+ #summaryBar{min-height:48px}
+ #currentCount{font-size:13px;color:var(--muted)}
+ #vehicle-app main .panel{border-radius:12px}
+ #vehicle-app .app{padding:8px}
+ #vehicle-app #drawing .measure{font-size:12px}
+ #vehicle-app #drawing{margin-top:2px}
+ #vehicle-app #legend:not([hidden]){margin-bottom:10px;font-size:12px}
+ #vehicle-app .plot{padding:12px 10px}
+ #vehicle-app #toolbox{width:min(100%,540px);height:auto;max-height:92dvh;inset:auto 0 0;margin:auto;border-radius:20px 20px 0 0;transition:transform .2s ease,display .2s allow-discrete,overlay .2s allow-discrete;transform:translateY(100%)}
+ #vehicle-app #toolbox[open]{transform:none}
+ @starting-style{#vehicle-app #toolbox[open]{transform:translateY(100%)}}
+ #toolbox .wp-layer-head{flex:none}
+ #toolBody{overflow:auto;overscroll-behavior:contain;padding:12px 14px calc(16px + env(safe-area-inset-bottom))}
+ #vehicle-app #toolbox :is(button,select,input),#vehicle-app #drawer button,#vehicle-app #comparison button,#mobileMore,#sx [data-car-action] button{min-height:44px;min-width:44px;font-size:14px}
+ #sx [data-car-action] button{display:flex;width:100%;justify-content:flex-start;font-size:16px}
+ #vehicle-app #toolbox input{font-size:16px}
+ #vehicle-app #toolbox .push{margin-left:0}
+ #actionsPane,#exports,#settingsPane,#displaySettings .tools,#extra3d #short3d{display:grid;grid-template-columns:1fr;gap:12px}
+ #settingsPane h3{font-size:13px;color:var(--muted);margin:0}
+ #displaySettings .tools,#extra3d #short3d{padding:0;border:0}
+ #displaySettings h2,#toolbox #home3d kbd{display:none}
+ #vehicle-app #toolbox .modes{display:flex;gap:2px;padding:3px}
+ #vehicle-app #toolbox .modes button{flex:1;padding:5px 2px;justify-content:center}
+ #vehicle-app #toolbox :is(#focus3d,#align,#marks,#home3d){width:100%;max-width:100%;font-size:15px}
+ #filters{display:grid;grid-template-columns:1fr 1fr auto;gap:8px}
+ #vehicle-app #filters .wp-find:not([hidden]){display:block;grid-column:1/-1;max-width:none}
+ #filters .wp-find:before{top:14px}#filters .wp-find:after{top:26px}
+ #vehicle-app #filters :is(select,button){padding-inline:5px;min-width:0}
+ #selectedCars,#libraryActions{display:flex;gap:5px;flex-wrap:wrap;margin-top:10px}
+ #vehicle-app #selectedCars button{padding:4px 7px;flex:1;color:var(--accent);background:var(--wp-light)}
+ #vehicle-app #libraryActions button{flex:1;padding:4px}
+ #vehicle-app #directory aside{display:block;overflow:visible;margin:8px 0 0;border:none;box-shadow:none}
+ #vehicle-app #directory #catalog{max-height:none;overflow:visible;min-height:0}
+ #directory .top{padding-inline:0}#directory .top h2{display:none}
+ #vehicle-app #directory #order{margin-left:auto;max-width:155px}
+ #vehicle-app #directory .item{padding-left:6px;min-width:0}
+ #vehicle-app #directory .detail{margin-right:2px}
+ #vehicle-app #comparison button{padding-inline:12px}
+ #vehicle-app #comparison td:last-child{padding-block:0}
+ #vehicle-app #extra3d .modes kbd{display:none}
+ #vehicle-app #extra3d .modes:nth-child(2) kbd{display:inline-block}
+ #vehicle-app #toolbox #message{bottom:18px;position:sticky;transform:none;margin:auto;left:auto}
+}
+@media(prefers-reduced-motion:reduce){#vehicle-app #toolbox{transition:none}}
+#sx .sx-content [data-car-action] button.sx-action{display:flex;flex-direction:row;justify-content:flex-start;align-items:center;text-align:left}
+#sx .sx-content [data-car-action] button.sx-action:after{content:"›";margin-left:auto;font-size:20px;color:var(--ui-muted)}
+@media(max-width:960px){
+ #vehicle-app #filters{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto}
+ #vehicle-app #toolbox #filters .wp-find{grid-area:1/1/2/4;width:100%}
+ #vehicle-app #toolbox #filters #kind{grid-area:2/1/3/2}
+ #vehicle-app #toolbox #filters #size{grid-area:2/2/3/3}
+ #vehicle-app #toolbox #filters #reset{grid-area:2/3/3/4;min-width:44px}
+ #vehicle-app #toolbox #filters #q{width:100%}
+}
+/* 3D controls stay inside the plot, above the site dock. */
+#vehicle-app .plot:has(#scene3d:not([hidden])){padding:0}
+#scene3d{overflow:hidden;isolation:isolate}
+#peek{position:absolute;z-index:2;inset:0 0 auto;transform:translateY(calc(-100% + 44px + var(--slide,0px)));transition:transform .22s cubic-bezier(.2,.72,.2,1);pointer-events:none}
+#peek.pulling{transition:none}
+#vehicle-app #peek #legend{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:15px 18px;margin:0;gap:10px 18px;background:#101f32f7;border-bottom:1px solid #47607a}
+#vehicle-app #peek #legend span{width:auto;font-size:14px;min-width:0;overflow-wrap:anywhere;line-height:1.4}
+#vehicle-app #peek .dimmed{opacity:.76}
+#vehicle-app #pull{color:#e1eaf6;display:flex;align-items:center;justify-content:center;font-size:13px;gap:6px;width:144px;height:44px;margin:auto;padding:0 0 12px;position:relative;pointer-events:auto;touch-action:none;cursor:grab;user-select:none;-webkit-touch-callout:none}
+#pull:before{content:"";position:absolute;inset:0 0 12px;background:#263e57f5;border:1px solid #47607a;border-top:0;border-radius:0 0 16px 16px;z-index:-1}
+#pull[aria-expanded=true] svg{transform:rotate(180deg)}
+#quick{position:relative;order:4;z-index:3;border-top:1px solid #37526b;background:#152b41;color:#edf5ff}
+#quickBar,#quickPanels>div{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;max-width:640px;margin:auto;padding:5px 8px}
+#vehicle-app #quick button{display:flex;justify-content:center;align-items:center;gap:7px;min-height:46px;font-size:14px;border-radius:10px;color:inherit;white-space:nowrap;padding:0 3px;touch-action:manipulation}
+#quickBar svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+#vehicle-app #quick button:is([aria-pressed=true],[aria-expanded=true]){color:#86f1db;background:#204c53;box-shadow:inset 0 0 0 1px #40827e}
+#vehicle-app #quick button:active{background:#315470}
+#quickPanels{position:absolute;bottom:calc(100% + 6px);left:50%;width:min(100% - 14px,540px);transform:translateX(-50%);background:#14283efa;box-shadow:0 6px 24px #0004;border-radius:14px}
+#quickPanels>div{border:1px solid #47607a;border-radius:inherit;padding:7px}
+#quickPanels #looks{grid-template-columns:1.35fr 1fr 1fr}
+#vehicle-app #quickPanels button{background:#233c55}
+#vehicle-app .plot:has(#scene3d:not([hidden])) #guide{padding:4px 6px;margin:0}
+@media(max-width:960px){
+ #vehicle-app #peek #legend{grid-template-columns:1fr;padding:12px 16px;gap:7px}
+ #vehicle-app #peek #legend span{align-items:center}
+ #vehicle-app #scene3d{height:clamp(300px,46dvh,490px)}
+ #vehicle-app #quickBar button{flex-direction:column;gap:3px;min-height:53px;font-size:13px}
+ #vehicle-app #quickBar svg{width:21px;height:21px}
+}
+@media(prefers-reduced-motion:reduce){#peek{transition:none}}
+
+#quickBar{grid-template-columns:repeat(3,minmax(0,1fr));max-width:510px}
+#peekBody{background:#101f32fa;color:#f3f7ff;pointer-events:auto}
+#peekBody[inert]{pointer-events:none}
+#peekHead{display:flex;align-items:center;justify-content:space-between;padding:4px 14px 0 17px;gap:10px}
+#vehicle-app #quickCars{color:#87edda;min-height:44px;padding:0 10px;font-weight:600}
+#vehicle-app #peek #legend{padding-top:3px;background:transparent}
+#vehicle-app #pull{width:122px;font-size:12px}
+#vehicle-app #peek.ready #pull:before{background:#146b64;border-color:#67e6cd}
+#vehicle-app #peek.ready #pull{color:white}
+@media(min-width:961px){
+ #vehicle-app:has(.desktopPicker) main{grid-column:2}
+ #toolbox.desktopPicker #toolBody{padding:16px;overflow:auto}
+ #toolbox.desktopPicker #filters{display:grid;grid-template-columns:1fr 1fr auto;gap:8px}
+ #toolbox.desktopPicker .wp-find{grid-column:1/-1;max-width:none}
+ #toolbox.desktopPicker aside{position:static;border:0;box-shadow:none}
+ #toolbox.desktopPicker #catalog{max-height:none}
+ #toolbox.desktopPicker #selectedCars{display:flex;gap:6px;margin:14px 0}
+ #toolbox.desktopPicker .item{min-height:52px}
+ #toolbox.desktopPicker .detail{min-height:44px}
+}
+#scene3d .ear-overlay{position:absolute;inset:0;pointer-events:none}
+#quickPanels #looks{grid-template-columns:repeat(2,minmax(0,1fr))}
+#vehicle-app #mobileLedger,#vehicle-app #ledger{display:inline-flex;align-items:center;color:var(--accent);text-decoration:none}
+#vehicle-app #mobileLedger{min-height:44px;font-size:14px}
+#summaryBar{padding-block:3px}
+#vehicle-app #quick #angles{grid-template-columns:repeat(2,minmax(0,1fr))}
+#vehicle-app #quick #toggleFocus{color:#9cf5e2;background:#22485a;font-weight:600}
+#vehicle-app #quick #toggleFocus[aria-pressed=true]{background:#225652;color:white}
+#vehicle-app #quick [hidden],#vehicle-app #short3d [hidden]{display:none!important}
+@media(max-width:360px){#vehicle-app #quick #toggleFocus{font-size:12px}}
+#vehicle-app #quick button:disabled{opacity:.5;cursor:default}
+#vehicle-app #peek #legend span.high:after{content:" 高模";color:#ffd698}
+@media(max-width:360px){#vehicle-app #quick #quickBar{padding-inline:3px;gap:1px}#vehicle-app #quick #quickBar button{font-size:12px}}
+#vehicle-app #peek #legend span.material:after{content:" 材质";color:#86f1db}
+#vehicle-app #quick #looks{grid-template-columns:repeat(3,minmax(0,1fr))}
+#showcase:not([hidden]){display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:6px 16px;border-top:1px solid var(--line)}
+#showcase strong{flex:1 0 170px;font-size:15px}
+#vehicle-app #showcase a{color:var(--accent);font-size:14px;text-decoration:none;display:inline-flex;align-items:center;min-height:44px}
+@media(max-width:540px){#vehicle-app #quick #quickBar{gap:1px;padding-inline:3px}#showcase:not([hidden]){gap:2px 18px;padding-block:8px 0}#showcase strong{flex-basis:100%}#summaryBar:has(+ #showcase:not([hidden])){display:none}}
+#vehicle-app #quick #quickBar{grid-template-columns:repeat(3,minmax(0,1fr));max-width:510px}
+#vehicle-app #quick #quickBar:has(#toggleFocus:not([hidden])){grid-template-columns:repeat(4,minmax(0,1fr));max-width:640px}
+#vehicle-app #views{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin:8px auto;max-width:680px;padding:0 10px}
+#vehicle-app #views button{display:flex;align-items:center;justify-content:center;gap:5px;border:1px solid transparent;border-radius:10px;min-height:44px;padding:0 2px;font-size:14px;font-weight:600;color:var(--muted);background:transparent;touch-action:manipulation}
+#vehicle-app #views button:hover{background:var(--wp-light)}
+#vehicle-app #views button[aria-pressed=true]{background:var(--accent);color:white}
+#vehicle-app #views button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media(max-width:360px){#vehicle-app #views{padding-inline:5px;gap:2px}#vehicle-app #views button{gap:2px;font-size:13px}}
+
+#quickPanels #renderPanel{grid-template-columns:repeat(2,minmax(0,1fr))}
+#vehicle-app #quick #renderPanel button{white-space:normal;line-height:1.3}
+#vehicle-app #quick #cancelRender{grid-column:1/-1;color:#ffd698}
+#vehicle-app #quick #render.configured{color:#86f1db}

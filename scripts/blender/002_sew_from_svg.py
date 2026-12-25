@@ -20,6 +20,7 @@ from collections import defaultdict
 
 import bmesh
 import bpy
+import numpy as np
 from bpy_extras.io_utils import ImportHelper
 from mathutils import Vector
 
@@ -591,6 +592,18 @@ def build_semantic_sewing(obj, filepath, semantic_data=None):
     bm.to_mesh(mesh)
     bm.free()
     mesh.update()
+    # Preserve the inverse sewing map before 000 folds and places the panels.
+    # A point attribute survives vehicle copies without adding a shape key.
+    origin = mapper(Vector((0, 0)))
+    extent = _bounds_2d(panels.values())
+    span = max(extent[1] - extent[0])
+    basis = np.array([mapper(Vector(p)) - origin for p in ((span, 0), (0, span))])
+    flat = np.zeros((len(mesh.vertices), 3), dtype=np.float32)
+    flat[:, :2] = (np.array(list(xy.values())) - origin[:]) @ np.linalg.inv(basis) * span
+    attr = mesh.attributes.get("cc_pattern_xy")
+    if attr is None:
+        attr = mesh.attributes.new("cc_pattern_xy", "FLOAT_VECTOR", "POINT")
+    attr.data.foreach_set("vector", flat.ravel())
     obj["semantic_sewing_svg"] = filepath
     obj["semantic_sewing_edges"] = len(connectors)
     print(

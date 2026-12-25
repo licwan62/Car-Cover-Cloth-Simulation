@@ -149,6 +149,37 @@ class AISeamTests(unittest.TestCase):
                 svg.convert_tree(self.root, ai_model="test", confirm_ai=lambda error: False)
         api.assert_not_called()
 
+    def test_interactive_fallback_requests_consent_before_api(self):
+        with tempfile.TemporaryDirectory() as folder:
+            src, dst = Path(folder) / "input.svg", Path(folder) / "output.svg"
+            src.write_text(NEW, encoding="utf8")
+            with patch("sys.argv", ["optimize_svg.py", str(src)]), \
+                    patch("tkinter.filedialog.asksaveasfilename", return_value=str(dst)), \
+                    patch("tkinter.messagebox.askyesno", return_value=True) as ask, \
+                    patch.object(svg, "export_dialog", return_value=False), \
+                    patch.object(ai_sewing, "request_plan", return_value=new_plan()) as api:
+                svg.main(include_svg=True, compact=True, choose_output=True)
+                ask.assert_called_once()
+                self.assertEqual(ask.call_args.kwargs["default"], "no")
+                self.assertIn(src.name, ask.call_args.args[1])
+                api.assert_called_once()
+                self.assertTrue(dst.is_file())
+
+    def test_editor_available_after_refusal_or_api_failure(self):
+        for consent in (False, True):
+            with patch.object(svg, "pattern_graph") as make_graph, \
+                    patch.object(ai_sewing, "request_plan", side_effect=ValueError("offline")) as api:
+                graph = make_graph.return_value
+                graph.path.is_file.return_value = False
+                graph.solve.side_effect = ValueError("unresolved")
+                graph.compile.return_value = ET.Element("svg")
+                reasons = []
+                svg.convert_tree(self.root, ai_model="test", confirm_ai=lambda _: consent,
+                                 editor=lambda g, reason: reasons.append(reason))
+                self.assertEqual(api.call_count, int(consent))
+                self.assertEqual(len(reasons), 1)
+                self.assertEqual("offline" in reasons[0], consent)
+
     def test_adjust_any_panel(self):
         plan = new_plan()
         plan["edits"] = [dict(source=2, dx=10, dy=0, width_change=20, height_change=0)]

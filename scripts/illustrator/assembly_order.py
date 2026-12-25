@@ -90,6 +90,21 @@ def compile_order(order, measurements, front, *, crescents=()):
                 (min(xs), max(ys)),
             ]
         ]
+        # On a tapered end panel a shoulder vertex can be closer to the
+        # bounding-box corner than the tip of the actual joining edge.
+        def vertical_edge(x, top, bottom):
+            for i, (a, b, u, v, length) in enumerate(pieces[key]):
+                if (
+                    max(abs(a - x), abs(u - x)) < 0.1
+                    and abs(v - b) > (max(ys) - min(ys)) / 2
+                    and abs(length - abs(v - b)) < 0.1
+                ):
+                    j = (i + 1) % len(pts)
+                    return (i, j) if b < v else (j, i)
+            return top, bottom
+
+        tl, bl = vertical_edge(min(xs), tl, bl)
+        tr, br = vertical_edge(max(xs), tr, br)
         if len({tl, tr, br, bl}) != 4:
             raise ValueError(f"图元 {key} 无法定位四角")
         cw = (tr - tl) % len(pts) < (br - tl) % len(pts) < (bl - tl) % len(pts)

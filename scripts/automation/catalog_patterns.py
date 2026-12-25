@@ -155,6 +155,13 @@ def match_pattern(model, patterns, car):
     possible_sizes = {candidate["size"] for candidate in candidates}
     if len(possible_sizes) == 1:
         hints.update(possible_sizes)
+    # Scan dedicated sewing files first. Keep the generic code as the fallback.
+    key = compact(car["make"] + car["model"]) if car else ""
+    dedicated = [p["id"] for p in patterns
+                 if key and key != "chevroletelcamino" and compact(p["token"]) == key
+                 and not p["size_candidates"] and p["kind"] == "standard"
+                 and p["valid"] and not (p["archive"] or p["draft"] or p["conflict"]
+                                        or p.get("duplicate_of"))]
     options, active = [], []
     for p in patterns:
         if p.get("duplicate_of"):
@@ -170,6 +177,11 @@ def match_pattern(model, patterns, car):
         return options, None, "需先确认车型或手动指定版型"
     if collection_sizes - {size}:
         return options, None, "模型集合尺码与 A0 不同，需核对"
+    if dedicated:
+        options = list(dict.fromkeys(dedicated + options))
+        if len(dedicated) == 1:
+            return options, dedicated[0], "定制缝纫版型同名唯一，待实车核验"
+        return options, None, "同名定制版型有多份，请核对"
     if (
         len(active) == 1
         and active[0]["valid"]

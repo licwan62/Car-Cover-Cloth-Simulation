@@ -25,8 +25,9 @@ CONFIG = load_json("simulation.json")["mirror_markers"]
 
 
 if __name__ == "__main__":
-    # Reuse the standalone implementation with the project JSON settings;
-    # door and plate marks are left untouched.
+    # Reuse the last confirmed mirror and charge-port settings. The project
+    # JSON supplies the initial settings before the first dialog confirmation.
     marker_impl = load_blender_script("100_marks.py")
+    last = marker_impl.mark_last_config(marker_impl.CONFIG_PROPERTY, CONFIG)
     for cloth in marker_impl.target_cloths():
-        marker_impl.apply_mirror_markers(cloth, CONFIG)
+        marker_impl.apply_mirror_markers(cloth, last)

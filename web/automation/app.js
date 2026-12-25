@@ -254,6 +254,7 @@ function cars() {
             "</small>"
           : "") +
         "</td><td>" +
+        (m.custom_sizes?.length ? "<strong>" + m.custom_sizes.map(esc).join("<br>") + "</strong><br>自动 " : "") +
         esc(m.size || "—") +
         "</td><td>" +
         esc(m.drawing_ids?.join(" · ") || "—") +

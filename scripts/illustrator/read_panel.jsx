@@ -11,14 +11,15 @@
             app.userInteractionLevel = previousInteraction;
         }
         var roots = [], lines = [], patternLayers = [], panels = {}, expected = {PANEL_TOP: true, PANEL_LEFT: true, PANEL_RIGHT: true};
+        var annotations = [];
         function isDimensions(item) {
             return (item.typename === "Layer" || item.typename === "GroupItem") &&
-                /^\s*dimensions([-_ ]+\d+)?\s*$/i.test(item.name || "");
+                /^\s*(deco|dimensions?)([-_ ]+\d+)?\s*$/i.test(item.name || "");
         }
         function findLayers(container) {
             for (var i = 0; i < container.layers.length; i++) {
                 var layer = container.layers[i];
-                if (isDimensions(layer)) continue;
+                if (isDimensions(layer)) { annotations.push(layer); continue; }
                 if (layer.name === "PANEL" || layer.name === "01_PANEL") roots.push(layer);
                 if (/^lines$/i.test(layer.name)) lines.push(layer);
                 if (layer.name === "Panels") patternLayers.push(layer);
@@ -112,12 +113,12 @@
             var points = path.pathPoints;
             if (points.length < 2) throw Error("Degenerate " + path.name);
             var data = "M" + point(points[0].anchor);
-            for (var j = 0; j < points.length; j++) {
+            for (var j = 0; j < points.length - (path.closed ? 0 : 1); j++) {
                 var a = points[j], b = points[(j+1)%points.length];
                 if (same(a.anchor, a.rightDirection) && same(b.anchor, b.leftDirection)) data += " L" + point(b.anchor);
                 else data += " C" + point(a.rightDirection) + " " + point(b.leftDirection) + " " + point(b.anchor);
             }
-            return data + " Z";
+            return data + (path.closed ? " Z" : "");
         }
         function paint(path) {
             if (!path.filled || path.opacity === 0) return "none";
@@ -195,6 +196,27 @@
             throw Error("Expected one PANEL / 01_PANEL layer or a Panels layer containing Pattern-pieces");
         }
         if (xml.indexOf('<path ') < 0) throw Error('No closed panels on selected artboard');
+        function writeArtwork(item) {
+            if (item.hidden || item.opacity === 0) return;
+            if (item.typename === "Layer" && !item.visible) return;
+            if (item.typename === "Layer" || item.typename === "GroupItem" || item.typename === "CompoundPathItem") {
+                children(item, writeArtwork);
+                return;
+            }
+            var b = item.geometricBounds;
+            var x = (b[0]+b[2])/2, y = (b[1]+b[3])/2;
+            if (x < rect[0] || x > rect[2] || y > rect[1] || y < rect[3]) return;
+            if (item.typename === "PathItem" && !item.guides && !item.clipping && item.pathPoints.length >= 2) {
+                xml += '<path stroke-width="' + (item.stroked ? item.strokeWidth : 0) + '" d="' + pathData(item) + '"/>';
+            } else if (item.typename === "TextFrame" && /^\s*[\d.]+\s*(mm|cm)?\s*$/i.test(item.contents)) {
+                xml += '<text x="' + (x-rect[0]) + '" y="' + (rect[1]-y) + '">' + item.contents + '</text>';
+            }
+        }
+        for (var ai = 0; ai < annotations.length; ai++) {
+            xml += '<g id="' + (/^\s*deco/i.test(annotations[ai].name) ? 'Deco' : 'Dimensions') + '">';
+            writeArtwork(annotations[ai]);
+            xml += '</g>';
+        }
         xml += '</svg>';
         var output = new File(__OUTPUT__);
         output.encoding = "UTF-8";

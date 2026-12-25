@@ -1,0 +1,7 @@
+[Unit]
+Description=Watch for new car website releases
+[Path]
+PathChanged=/srv/car-publish/releases
+Unit=car-archive.service
+[Install]
+WantedBy=multi-user.target

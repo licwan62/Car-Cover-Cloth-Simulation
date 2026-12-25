@@ -27,6 +27,8 @@ loads one by path when a config-driven wrapper needs its implementation.
 | `003_cloth_setup.py` | Apply the self-contained cloth preset | Animated soft pin springs, object/self collision, and seam material |
 | `100_marks.py` | Mirror-pocket (half ellipse + position label), charge-port, door-line and plate-opening marks | One `MARKS_CONFIG` dialog; each mark can be switched off |
 | `101_reflective_strips.py` | Front and rear reflective-strip rectangles on PANEL_LEFT / PANEL_RIGHT | One `REFLECTIVE_CONFIG` dialog; each strip has its own settings and color; height measured from the local HEM |
+| `102_hem_buckles.py` | Three buckle outlines per side panel | Uses the local hem and vehicle frame from 101 |
+| `103_triangle_marks.py` | Hollow equilateral triangles at both ends and solid triangles on the sides | Apex positioned below the corresponding seam, with independent sizes and colors |
 | `200_collision_exterior.py` | Exterior-only drape collider | Six-direction first-hit envelope, gap closing, cavity/island removal, closed-manifold validation |
 | `300_export_three_views.py` | Real-size three-view SVG/PNG export | Auxiliary reporting tool |
 | `301_export_six_views.py` | Four orthographic and two underside views | Six PNGs and an embedded SVG atlas |
@@ -36,7 +38,7 @@ loads one by path when a config-driven wrapper needs its implementation.
 | `config_driven/001_remesh.py` | Same meshing stage as `001_remesh.py` | Reads `cloth_mesh` |
 | `config_driven/002_sew_from_groups.py` | Create Sewing Springs from existing seam vertex groups | Semantic ID pairing, A/B direction, legacy pairs from `sewing` |
 | `config_driven/003_cloth_setup.py` | Apply Oxford cloth settings | `config/cloth/oxford_210d.json` (SmoothDrape V2) |
-| `config_driven/100_mirror_marks.py` | Mirror and charge-port marks of `100_marks.py` | Reads `mirror_markers`; no dialog |
+| `config_driven/100_mirror_marks.py` | Mirror and charge-port marks of `100_marks.py` | Uses the last settings or the initial `mirror_markers` preset without a dialog |
 | `../modules/project_config.py` | Load project JSON; load numbered scripts | Blender-independent shared module |
 | `../modules/seam_naming.py` | Parse `S001_PANEL[_A\|_B]` names | Blender-independent shared module |
 | `../tools/build_svg_to_cloth.py` | Refresh the payloads embedded in `000_svg_to_cloth.py` | Regular Python, not Blender |
@@ -80,8 +82,9 @@ file from disk on each click. Edit it in your external editor, save, and click
 again. The complete SVG workflow is first. The remaining entries are grouped
 by function. New standalone scripts appear under **其他脚本**.
 
-- `scripts/blender/*.py` use embedded settings and run without project files,
-  including when pasted into an unsaved Text block.
+- Scripts 100 and 101 run standalone, including in unsaved Text blocks.
+  Scripts 102 and 103 load 101 from the same directory or through
+  `project_config` when opened in the Text Editor.
 - `scripts/blender/config_driven/*.py` read `config/*.json`. Choose a script
   marked **配置版** under **裁片与缝合**, **布料配置** or **车衣标记**. They import `project_config` and
   `seam_naming` from `scripts/modules`; they do not rely on `__file__`, which
@@ -105,6 +108,13 @@ blender --background --factory-startup --python-exit-code 1 --python tests/blend
 
 Choose **车衣工具 → SVG 一键生成车衣** to run the workflow with the current
 on-disk versions of stages 001–004.
+**车头方向** defaults to **自动识别**. For a short cab with a distinctly
+longer bed, placement checks the roof profile along each vehicle's length
+and points the front hem toward the shorter hood. Ambiguous profiles retain
+the model or proxy axis. **反转自动结果** rotates placement by 180° for this
+import. **沿用模型轴向** skips detection. The Python equivalents are
+`front_mode="AUTO"`, `"REVERSE"` and `"MODEL"`. Existing covers stay in place.
+
 Choose one semantic `_sewing.svg` file. With multiple selected objects,
 **多选时批量套车** creates a separate cloth for each matching vehicle in the selection.
 A visible exterior proxy takes precedence over its source. Selecting both counts
@@ -129,6 +139,21 @@ For reconstructed sewing SVGs, Solid → Color → Texture shows panels tagged
 once per panel during mesh creation. The preview images stay disconnected
 from the render shader and require no per-frame updates.
 
+V37 derives two solver groups from the grey panel tag `CC_FABRIC_FIRM`.
+Distance from the sewing stitches is measured along mesh edges on each panel.
+Over the first 200 mm, `CC_FOAM_BEND` fades from full strength to 15% of
+the difference between the Oxford and stitch limits. With the standard
+settings, angular bending rises from 192 to 320 at stitches and from 39 to 65
+in the panel interior over frames 3–6. The softer span can follow the windshield.
+
+`CC_FOAM_TENSION` keeps the stitches at 200. The low end of the tension
+range drops from 75 to 22 over frames 6–11 after the panels have closed.
+Oxford is mapped to 75 at the end of this ramp. Its bending stays at 12–20.
+Blender applies one particle mass to the whole object. Mixed covers use
+1.2 times the mesh-dependent mass (0.30 at 50 mm), bend damping 0.6 and
+air damping 3.6 at 50 mm (4.2 for preview, 3 at 35 mm). Oxford-only
+covers retain the previous settings. These are visual simulation parameters.
+
 `000_svg_to_cloth.py` is partly generated. Its sources of truth are
 `001_remesh.py`, `002_sew_from_svg.py`, `003_cloth_setup.py` and `004_reconstructed_cloth.py`; the operator
 code around `_EMBEDDED_SCRIPTS` is edited by hand. After changing any of the
@@ -142,6 +167,37 @@ python scripts/tools/build_svg_to_cloth.py
 `tests/unit/test_blender_script_paths.py` fails while the embedded copies are
 stale.
 
+## 000: SVG preview and automatic baking
+
+**快速预览** is enabled in the SVG dialog. It runs 10 frames from Scene Start,
+normally at 34 steps per frame. When script 200 detects a mirror pair in KEEP
+mode, it marks the new shell with `cc_open_mirror_pair`. Both preview and
+review then use at least 80 steps per frame. Preview damping and frame timing
+are unchanged. Rebuild old shells and re-place side panels outside the mirrors
+before baking. With a start of 1, reinforced covers sample frame 7 and
+pull over frames 5–9. Standard covers sample frame 8 and pull over frames
+6–9. The front/rear and side shrink factors are 0.29 and 0.12, with 13 mm
+collision clearance and lighter hem springs. Disable preview for the
+15-frame settings described below.
+
+Enable **生成后自动烘焙** before confirming the SVG to bake each newly
+created cover and show the final frame. The checkbox defaults to off.
+For background runs use `run_workflow(path, fast=True, auto_bake=True)`.
+Both keyword arguments default to false in Python.
+
+Interactive SVG import, cloth setup and **布料配置 → 烘焙选中车衣** run in
+steps. Esc stops between steps. A single mesh conversion or simulation frame
+must finish first. Use Ctrl+Z to undo a partial operation. Selected baking
+skips baked covers and advances the shared timeline once for matching
+in-memory cache ranges. Other visible simulations can still evaluate.
+
+In vehicle-only mode **高面数车身自动建碰撞壳** uses script 200 in KEEP mode
+for raw vehicles with at least 50,000 vertices or 100,000 triangles. Existing
+shells are preserved. Disable this option or pass `auto_proxy=False` to
+`run_workflow` for raw geometry. The envelope approximates small features.
+When baking old high-density fits, the dialog offers to rebuild those covers
+using their 10- or 15-frame preset, replacing manual cloth settings.
+
 ## 002/003: Sewing and cloth setup
 
 Select the car-cover mesh before running `003_cloth_setup.py`. Selecting a
@@ -151,14 +207,53 @@ collection by default. Unbound covers and explicit full-scene mode include
 all collision meshes in the current scene. If an older run
 added Cloth to a collider, remove that Cloth modifier.
 
-**整圈下摆加强下拉** defaults to on in both 000 and 003. Setup advances the
+The bottom status bar shows overall progress for 000 and 003. Percentages
+are stage estimates. Setup displays the current cover and batch count, then
+the shared frame during free drape. Automatic baking advances one cover at
+a time. Background runs print the same updates with the [CC PROGRESS] prefix.
+
+**下摆分阶段下拉** defaults to on in both 000 and 003. When SVG semicircles
+or 102 buckle marks cross a side hem, the front and rear hems pull first
+and hold. Then only the marked side regions pull down. With reinforced seams
+the two ramps run over frames 8–10 and 10–13 (quick preview 5–7 and 7–9).
+Standard seams use 10–12 and 12–14 (quick preview 6–7 and 7–9).
+The CC_HEM_BUCKLES group peaks at weight 0.98 and fades over 250 mm along
+the hem on either side. Its centre aims 120 mm below the ordinary goal,
+limited to 340 mm of travel and the collision margin above the vehicle base.
+After editing marks rerun 003. Without matching marks, the original full
+perimeter pull and side weights described below apply.
+
+Setup advances the
 scene once for the entire batch and reads each cover's four HEM groups before
 Weld at its own sample frame. It returns to Scene Start before installing
 the individual goals. Each cover's common goal is
 20 mm below the fifth percentile of the sampled heights, with a lower bound
-10 mm above the vehicle base. Each spring goal moves down by at most 230 mm.
+10 mm above the vehicle base. The ordinary drop limit is 230 mm.
 Points already below the goal stay at their sampled height. The cloth can
 still resist the pull, so the goal is an estimate and the final hem can vary.
+
+On unmarked foam covers, side-only hem vertices normally use 76% of the normal spring weight.
+In the ordinary case, the script probes the underside along the
+vehicle axis and lowers end goals where needed for 85 mm of clearance, subject
+to the same 230 mm drop limit. A separate spring target moves inward up to
+160 mm, fading at the corners. With reinforced seams this runs over frames
+10–14. A blocked or missing underside limits or skips that motion. Check the
+actual cloth against the collision shell after playback.
+
+V38 also checks reinforced foam covers with automatic roof grip and perimeter
+pull enabled. If the folded front hem sits at least 290 mm higher than the
+rear and the centre panel exceeds the car length by 0 to less than 320 mm,
+the automatic grip tries a 145 mm forward goal at weight 0.925. At least
+half the grip samples must hit the roof within the normal drop limit.
+The object flag `cloth_front_wrap` records whether that placement was used.
+The spring targets then have up to 525 mm of downward travel at the front
+and 350 mm at the rear, only where the underside probes allow it. The front
+weight rises from 0.95 to 0.97 on reachable points. Unmarked sides use 92% of
+the standard pull weight to limit lift over the windscreen. The inward motion runs
+over frames 12–14, with 130 mm of front travel tapering to 60 mm at the
+corners. The rear retains its 160 mm target. The rest pattern and material
+settings are unchanged. Check stretch and windscreen clearance as well as
+the hem position before judging whether a size fits.
 
 With reinforced seams the script samples frame 10 and pulls over frames 8–13.
 Standard seams use frame 12 and a softer pull over frames 10–14 to allow more
@@ -186,8 +281,8 @@ original semantic SVG, place the folded panels around the intended vehicle
 and replay sequentially from the start. TOP remains flat on import. Side
 panels drape under gravity as the sewing springs close. **车顶柔性防滑** tests
 two small patches near the center of the top piece. Only vertices within
-350 mm of the surface receive automatic grip, with weight 0.75 and at most
-35 mm forward travel. The targets settle to the collision clearance over
+350 mm of the surface receive automatic grip, normally with weight 0.75 and
+at most 35 mm forward travel. The targets settle to the collision clearance over
 frames 1–4. Unmatched points over a pickup bed drop freely. If both patches
 miss, only friction resists sliding. Manual pin groups retain their own
 schedule. Frame numbers here assume a start at frame 1.
@@ -203,6 +298,13 @@ connected to more than two loose sewing edges. Such a many-to-one hub is a
 topology error that creates the tail "black-hole" effect; increasing Sewing
 force would make it worse rather than correct it.
 
+## Mark dialog defaults
+
+Tools 100–103 each store the last successfully applied settings under
+`car_cover_marks/` in Blender's user configuration directory. They take precedence
+over the active cloth's settings, even across files and restarts. Cancelled
+dialogs and batches with no successful objects leave the last settings intact.
+
 ## 100: Comparison marks
 
 `100_marks.py` sets every mark from one dialog (mirror pocket, charge port,
@@ -216,14 +318,16 @@ rectangle enclosing the mirror-pocket half ellipse 1600 mm behind the front-bott
 above it. The left-side
 charge-port center is 340 mm from the rear-bottom endpoint and 820 mm above it.
 At the settled comparison frame, activate the Cloth mesh and run
-`config_driven/100_mirror_marks.py`. The evaluated `PANEL_LEFT` and
+`config_driven/100_mirror_marks.py`. This shortcut uses the last confirmed
+mirror and charge-port settings, falling back to the JSON preset on first use.
+The evaluated `PANEL_LEFT` and
 `PANEL_RIGHT` vertex groups provide separate side-panel coordinate references,
 so `PANEL_TOP` and vehicle Collision bounds cannot shift the marks. The script
 paints small left/right mirror marks orange-red and the left charge-port mark
 blue; door and plate marks are left as they are. It does not create a mirror-pocket mesh or affect Cloth, Collision, mass,
 sewing, or Fit geometry. If the vehicle front axis differs from the Model X
-scene's default -Y, change `mirror_markers.front_axis` in
-`config/simulation.json`.
+scene's default -Y, set the axis in the marks dialog. The initial shortcut
+axis comes from `mirror_markers.front_axis` in `config/simulation.json`.
 
 ## 101: Reflective strips
 
@@ -245,16 +349,62 @@ are stored in `cc_reflective_config`, positioning records in
 leaves the panel's length, drops below the hem or reaches the panel top is
 rejected, and the cloth is left unchanged.
 
+## 103: Triangle marks
+
+Run `103_triangle_marks.py` on a settled cover with 101 available alongside it.
+Each triangle's apex starts at its panel's horizontal midpoint. The front and
+rear hollow triangles have 220 mm outer edges and a 40 mm perpendicular inset.
+Their apexes sit 150 mm and 100 mm below the respective roof-to-end seams.
+Each 90 mm solid triangle sits 100 mm below its side-panel splice. The script
+interpolates the local seam height at each apex using paired sewing groups.
+For stacked end panels, the position check follows the active seam Weld
+across sewn pairs within its merge distance. If the current pose fails the
+placement check, a baked cover is retried at its final cached frame, then
+the original frame and subframe are restored.
+Missing reference seams and clipped tips leave the cloth unchanged. Three
+switches independently replace or clear `triangle_top`, `triangle_rear` and
+`triangle_side`. The cloth keeps its parameters in `cc_triangle_config`.
+
+## 104. Illustrator artwork
+
+The SVG workflow imports triangles and semicircles from the selected artboard.
+The converter keeps the Deco and Dimension(s) vectors in a non-rendered SVG
+definition. Script 104 reads dimensions in centimetres unless explicitly
+labelled in millimetres. It matches witness lines to the drawn geometry.
+It preserves the artwork when a dimension refers to a point inside the shape.
+
+Use **车衣标记 → 从缝纫 SVG 读取图纸标记…** to refresh selected covers.
+Reconstructed layouts use the 1:1 flat shape key. Three-panel meshes retain
+the inverse sewing map in the point attribute `cc_pattern_xy`. Both use the
+original panel coordinates before placement and simulation. The object stores
+source measurements and mirror flags in `cc_pattern_marks`. The shader and
+Solid preview place drawing marks above seam bands.
+
 ## 200: Exterior-only collision envelope
 
 Run `200_collision_exterior.py` in Blender's Text Editor in Object Mode,
-with the original vehicle meshes selected. In the dialog, optionally enable
-**自动识别并忽略外后视镜** (off by default, or `main(ignore_mirrors=True)`
-in Python). Align the vehicle length with world X or Y. The filter looks for
-one pair of short protrusions above the lower body and clips them to nearby
-door contours before remeshing. A single mirror, multiple candidates, or
-voxels larger than 80 mm leave the sampled envelope unchanged. Similar paired
-accessories can be mistaken for mirrors. Inspect the new wireframe before use.
+with the original vehicle meshes selected. Align the vehicle length with
+world X or Y. The **外后视镜** menu controls the new shell only.
+
+| Option | Python argument | Effect |
+| --- | --- | --- |
+| 保留原状 (default) | `mirror_mode="KEEP"` | Sample the original vehicle outline. |
+| 模拟折叠 | `mirror_mode="FOLD"` | Compress each mirror toward the outer wheel arch on its own side, retaining a rounded support for the cover. |
+| 完全去除 | `mirror_mode="REMOVE"` | Clip the mirror pair to the neighbouring door contours. |
+
+The older `ignore_mirrors=True` argument now selects FOLD in both `main` and
+the Blender operator. Batch and studio jobs default to KEEP so contact follows
+the visible mirrors. Set `"mirror_mode": "FOLD"` in input.json to reproduce
+the previous default. Existing shells and bakes require regeneration. FOLD estimates
+width from both axle regions and preserves a small shoulder on flat doors.
+The source mirrors remain in their original positions and may extend through
+the simulated cover. This is an approximation of the folded collision shape.
+
+The filter requires one clear pair of short protrusions. A single mirror,
+multiple candidates or voxels larger than 80 mm leave the envelope unchanged.
+Paired accessories may be mistaken for mirrors. Inspect the new wireframe.
+The proxy stores the requested `mirror_mode` and the net `mirror_cells_removed`.
+Select the new shell when fitting and rebake the cloth after changing modes.
 The new `* Exterior Collision` mesh
 is selected on completion. Sources and their modifiers remain unchanged.
 Use vehicle-only collision to avoid duplicate contacts. In full-scene mode,
@@ -292,7 +442,14 @@ geometry for fit measurements.
 In Blender's GUI, activate the draped cover and keep the vehicle visible in the
 same viewport. The default fit mode uses `_fit_views.py` to draw the evaluated
 mesh at the current frame. The nearest unsigned distance to one visible vehicle
-mesh colors the wires from teal (10 mm or less) to violet (150 mm or more).
+mesh gives teal near the car (10 mm or less) and blue in gaps (150 mm or more).
+Purple highlights local changes in surface normals, with light and dark fold flanks.
+Vermilion shows estimated local elongation, ramping from 0.5% to 2.7%.
+This is the smoothed RMS of positive edge strains relative to the flat pattern.
+Welded seams and sewing springs are excluded. No flat reference means no strain
+overlay. These display thresholds are visual aids. A gap may bridge a recess,
+and elongation does not measure fabric force or pressure. Mesh resolution limits
+the smallest fold that can be shown.
 Orange marks the hem. Height ranges use the lowest vehicle vertex as zero.
 In the LEFT plate, 300 and 301 render a snapshot of the evaluated cloth with
 Cycles and blend it with the vehicle using the same orthographic projection.

@@ -1,0 +1,71 @@
+{
+  "m-f9838633b6f92db22fb0": {
+    "vehicle": {
+      "row": {
+        "id": "Jeep Wrangler 2dr JK SUV 2007-2018 US",
+        "make": "Jeep",
+        "model": "Wrangler 2dr",
+        "years": "2007-2018",
+        "version": "JK",
+        "body": "SUV",
+        "cab": "",
+        "bed": "",
+        "generation": "gen3",
+        "shape": "方正 SUV",
+        "category": "越野车",
+        "length_mm": 4173,
+        "width_mm": 1875,
+        "height_mm": 1842,
+        "size": "YM",
+        "market": "US"
+      },
+      "model_sha256": "cc746d4f5f1b434417aed5e5ac966a39e16203f60593754032c1caf6a65b67d6"
+    }
+  },
+  "m-9355e334a2b16abfc93c": {
+    "vehicle": {
+      "row": {
+        "id": "Dodge Charger Coupe 2024-2026 US",
+        "make": "Dodge",
+        "model": "Charger",
+        "years": "2024-2026",
+        "version": "",
+        "body": "Coupe",
+        "cab": "",
+        "bed": "",
+        "generation": "gen8",
+        "shape": "运动掀背",
+        "category": "跑车",
+        "length_mm": 5248,
+        "width_mm": 2027,
+        "height_mm": 1499,
+        "size": "3XXL-550-0",
+        "market": "US"
+      },
+      "model_sha256": "831e81380a42bcc7125c4abc93a625cc830cf475c54ce139afbd42de10c6b2fd"
+    }
+  },
+  "m-eee49247014f6c043626": {
+    "vehicle": {
+      "row": {
+        "id": "Tesla Model Y Performance SUV 2025-2026 US",
+        "make": "Tesla",
+        "model": "Model Y",
+        "years": "2025-2026",
+        "version": "Performance",
+        "body": "SUV",
+        "cab": "",
+        "bed": "",
+        "generation": "gen1",
+        "shape": "溜背跨界 SUV",
+        "category": "越野车",
+        "length_mm": 4796,
+        "width_mm": 1920,
+        "height_mm": 1626,
+        "size": "YL",
+        "market": "US"
+      },
+      "model_sha256": "94d080dc0248c8fc2199ae4158c97f33b98dd67f9f30b40ddd5ef05983d57b7d"
+    }
+  }
+}

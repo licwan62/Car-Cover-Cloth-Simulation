@@ -66,6 +66,31 @@ class TestArtboards(unittest.TestCase):
             page.click(selector)
         return result.value.path().read_bytes()
 
+    def test_shifted_panel_confirmation(self):
+        with pymupdf.open() as doc:
+            for shift in (0, 40):
+                page = doc.new_page(width=800, height=400)
+                for x in (30, 30+shift):
+                    page.draw_polyline([(x, 20), (x+500, 20), (x+470, 180), (x, 180)],
+                                       closePath=True, fill=(1, 1, 1))
+            data = doc.tobytes()
+        self.load([dict(name="示例.ai", mimeType="application/pdf", buffer=data)])
+        p = self.page
+        p.select_option("#mode", "whole")
+        p.click("#first")
+        self.download()
+        p.locator("[data-board='2']").check()
+        p.click("#download")
+        dialog = p.locator("#panelWarning")
+        expect(dialog).to_contain_text("示例.ai · 原画板 2")
+        expect(dialog.locator("img")).to_be_visible()
+        dialog.get_by_text("返回检查").click()
+        expect(dialog).not_to_be_visible()
+        self.assertEqual(self.posts, ["export", "export"])
+        p.click("#download")
+        with pymupdf.open(stream=self.download("#panelWarning .primary"), filetype="pdf") as output:
+            self.assertEqual(len(output[1].get_drawings()), 2)
+
     def test_drag_then_export_one_file_and_first_column(self):
         p = self.page
         p.evaluate("() => { window.showSaveFilePicker = () => { throw Error('unexpected prompt'); }; }")

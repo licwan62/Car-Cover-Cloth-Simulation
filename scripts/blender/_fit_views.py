@@ -154,6 +154,96 @@ def png_bytes(rgba):
             + chunk(b"IDAT", zlib.compress(rows, 2)) + chunk(b"IEND", b""))
 
 
+def pattern_scale(obj, mm):
+    """Recover drawing units from the undeformed mesh, never from the fitted cloth."""
+    mesh = obj.data
+    attr = mesh.attributes.get("cc_pattern_xy")
+    if not attr or attr.domain != 'POINT' or attr.data_type != 'FLOAT_VECTOR':
+        return None
+    if "cc_flat_mm_per_unit" in mesh:
+        return mesh["cc_flat_mm_per_unit"] or None
+    xy = array_of(attr.data, 'vector')
+    xyz = geometry(obj)[0]
+    a, b = array_of(mesh.edges, 'vertices', 2, np.int32).T
+    flat = np.linalg.norm(xy[a] - xy[b], axis=1)
+    ratios = np.linalg.norm(xyz[a] - xyz[b], axis=1) * mm / np.maximum(flat, 1e-8)
+    ratios = ratios[(flat > 1e-6) & np.isfinite(ratios) & (ratios > 0)]
+    if len(ratios) < 12:
+        return None
+    scale = np.median(ratios)
+    if np.median(abs(ratios / scale - 1)) < .005:
+        return float(scale)
+
+
+def flat_mm(obj, mesh, mm):
+    scale = pattern_scale(obj, mm)
+    attr = mesh.attributes.get("cc_pattern_xy")
+    if scale and attr and attr.domain == 'POINT' and attr.data_type == 'FLOAT_VECTOR':
+        return array_of(attr.data, 'vector') * scale
+    key = obj.data.shape_keys and obj.data.shape_keys.key_blocks.get("Flat pattern (1:1)")
+    if key and len(key.data) == len(mesh.vertices):
+        return array_of(key.data, 'co') @ np.asarray(obj.matrix_world)[:3, :3].T * mm
+
+
+def fit_fields(xyz, edges, normals, flat, seam):
+    """xyz and flat in mm. Local normal variation and tensile edge strain."""
+    n = len(xyz)
+    a, b = edges.T
+    src, dst = np.r_[a, b], np.r_[b, a]
+    degree = np.bincount(src, minlength=n)
+
+    def blur(values):
+        accum = np.zeros_like(values)
+        np.add.at(accum, src, values[dst])
+        return (accum + values * 2) / (degree.reshape((-1,) + (1,) * (values.ndim - 1)) + 2)
+
+    # High-pass normals emphasize repeated ridges without coloring a smooth roof arc.
+    soft = blur(blur(normals))
+    soft /= np.maximum(np.linalg.norm(soft, axis=1, keepdims=True), 1e-8)
+    detail = normals - soft
+    bend = np.linalg.norm(detail, axis=1)
+    bend[(degree < 3) | seam] = 0
+    fold = .65 * bend + .35 * blur(bend)
+    stretch = None
+    if flat is not None:
+        rest = np.linalg.norm(flat[a] - flat[b], axis=1)
+        length = np.linalg.norm(xyz[a] - xyz[b], axis=1)
+        # Welded panel borders can have averaged UVs from unrelated panels.
+        valid = ~(seam[a] | seam[b]) & (rest > 1e-4)
+        strain = length / np.maximum(rest, 1e-5) - 1
+        valid &= np.isfinite(strain) & (abs(strain) < .50)
+        if np.count_nonzero(valid) > len(edges) * .35:
+            indices = edges[valid].ravel()
+            counts = np.bincount(indices, minlength=n)
+            pos = np.maximum(strain[valid], 0)
+            rms = np.sqrt(np.bincount(indices, np.repeat(pos ** 2, 2), minlength=n)
+                          / np.maximum(counts, 1))
+            rms[counts < 2] = 0
+            stretch = blur(rms)
+            stretch[seam] = 0
+    # Opposite flanks of a fold need different luminance even at equal curvature.
+    relief = np.clip(detail @ [-.55, -.36, .75] * 1.6, -.40, .40)
+    return fold, stretch, relief
+
+
+def fit_colors(gap, fold, stretch, relief):
+    # Distance is unsigned. Keep a gap visible even when the fabric bridges a recess.
+    near = np.clip((50 - gap) / 40, 0, 1)
+    far = np.clip((gap - 65) / 85, 0, 1)
+    ridge = np.clip((fold - .045) / .16, 0, 1)
+    pull = np.zeros_like(fold) if stretch is None else np.clip((stretch - .005) / .022, 0, 1)
+    rgb = np.tile([.34, .46, .52], (len(gap), 1))
+    for weight, color in [(near, [0, .51, .39]), (far, [.025, .31, .94]),
+                          (ridge, [.65, .025, .83]), (pull, [.98, .19, .025])]:
+        rgb += weight[:, None] * (color - rgb)
+    light = (relief * ridge)[:, None]
+    rgb += np.where(light > 0, 1 - rgb, rgb) * light
+    intensity = np.maximum(ridge, pull)
+    alpha = .08 + .11 * near + .28 * far + .55 * intensity
+    return (np.column_stack((rgb * .82, np.ones(len(gap)))),
+            np.column_stack((rgb, np.minimum(.76, alpha))))
+
+
 class Fit:
     def __init__(self, context, space, *, car=None, cloth_only=False):
         graph = context.evaluated_depsgraph_get()
@@ -173,8 +263,6 @@ class Fit:
             tree = BVHTree.FromPolygons(car_xyz, faces, all_triangles=True)
             gap = np.fromiter((tree.find_nearest(p)[3] for p in self.xyz), np.float32) * self.mm
             del tree
-            mix = np.clip((gap - 10) / 140, 0, 1)[:, None]
-            colors = (1 - mix) * [0.0, 0.42, 0.45, 1] + mix * [0.47, 0.13, 0.83, 1]
         else:
             self.points = self.xyz
             colors = np.tile([0.10, 0.24, 0.36, 1], (len(self.xyz), 1))
@@ -213,13 +301,23 @@ class Fit:
             return batch_for_shader(shader, kind, {"pos": pos, "color": color.astype('f')}, indices=indices)
 
         self.car = None
+        self.has_strain = False
         if car:
+            seam = np.zeros(len(self.xyz), dtype=bool)
+            for path in seams.values():
+                seam[path.ravel()] = True
+            normals = array_of(mesh.vertices, "normal") @ np.asarray(cloth.matrix_world.to_3x3().inverted())
+            normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-8)
+            fold, stretch, relief = fit_fields(self.xyz * self.mm, edges, normals,
+                                               flat_mm(obj, mesh, self.mm), seam)
+            self.has_strain = stretch is not None
+            colors, tint = fit_colors(gap, fold, stretch, relief)
             normals = array_of(body.data.vertices, "normal") @ np.asarray(body.matrix_world.to_3x3().inverted())
             normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-8)
             shade = np.clip(0.63 + normals @ [-0.11, -0.12, 0.30], 0.32, 0.96)
             body_color = np.column_stack((shade * 0.91, shade * 0.96, shade, np.ones(len(shade))))
             self.car = batch(self.solid, 'TRIS', car_xyz, body_color, faces)
-        self.surface = batch(self.solid, 'TRIS', self.xyz, colors, triangles)
+        self.surface = batch(self.solid, 'TRIS', self.xyz, tint if car else colors, triangles)
         self.wires = batch(self.line, 'LINES', self.xyz, colors, edges)
         def stroke(lines, rgb):
             if len(lines):
@@ -282,6 +380,8 @@ class Fit:
                         state.color_mask_set(True, True, True, True)
                     state.depth_mask_set(False)
                     state.blend_set('ALPHA')
+                    if self.car is not None:
+                        self.surface.draw(self.solid)
                     trim = self.trim.get(section, self.trim.get(None))
                     for group, thickness, bias in [(self.wires, 0.95, 4), *self.seam_layers,
                                                    (trim, 3.6, 14)]:
@@ -512,7 +612,9 @@ def export_current(context, path, frame, dpi, max_pixels):
     px, py = max(4, round(w * density)), max(4, round(h * density))
     axes = np.asarray(rotation.to_matrix()).T
     png = fit.draw(axes, eye, width, height, px, py, 2, (near, far))
-    title = f'{context.active_object.name} / {fit.vehicle} · 青至紫 10–150 mm · 橙色下摆'
+    title = f'{context.active_object.name} / {fit.vehicle} · 绿近身 · 蓝悬空 · 紫折痕 · 橙线下摆'
+    if fit.has_strain:
+        title += ' · 橙红局部拉伸'
     if fit.pairs:
         title += ' · ' + fit.pair_info
     with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
@@ -604,7 +706,10 @@ def write_plates(context, fit, output, sewing, suffix, plates, unit, quality, vi
         text(margin + limit * 0.66, 410 * unit, 98,
              f'第 {context.scene.frame_current} 帧  /  正交 1:1', limit=limit * 0.34)
         legend_y = (635 if wide else 555) * unit
-        legend = [('#006b73', '距车身 ≤10 mm'), ('#7821d4', '≥150 mm'), ('#e64500', '下摆')]
+        legend = [('#008263', '近身 ≤10 mm'), ('#064fef', '悬空 ≥150 mm'), ('#a606d4', '局部折痕')]
+        if fit.has_strain:
+            legend.append(('#cf3105', '拉伸 0.5–2.7%+'))
+        legend.append(('#e64500', '下摆'))
         if not fit.vehicle:
             legend = [('#193d5c', '布料网格'), ('#e64500', '下摆')]
         for kind, color in SEAM_COLORS.items():

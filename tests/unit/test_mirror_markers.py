@@ -27,11 +27,12 @@ class MirrorMarkerTests(unittest.TestCase):
         self.assertIn('"height_mm": 300.0', source)
         self.assertIn('"shape": MARK_SHAPE_HALF_ELLIPSE', source)
 
-    def test_half_ellipse_inside_test(self):
+    @staticmethod
+    def _shapes():
         source = (ROOT / "scripts" / "blender" / "100_marks.py").read_text(encoding="utf-8")
         tree = ast.parse(source)
-        names = {"MARK_SHAPE_RECT", "MARK_SHAPE_HALF_ELLIPSE", "mark_inside",
-                 "MARK_SHAPE_BUCKLE", "BUCKLE_BOTTOM", "BUCKLE_INNER_RADIUS"}
+        names = {"MARK_SHAPE_RECT", "MARK_SHAPE_HALF_ELLIPSE", "MARK_SHAPE_TRIANGLE", "mark_inside",
+                 "MARK_SHAPE_BUCKLE", "MARK_SHAPE_SEMICIRCLE", "BUCKLE_BOTTOM", "BUCKLE_INNER_RADIUS"}
         nodes = [
             node for node in tree.body
             if getattr(node, "name", None) in names
@@ -39,6 +40,22 @@ class MirrorMarkerTests(unittest.TestCase):
         ]
         namespace = {}
         exec(compile(ast.Module(nodes, []), "100_marks.py", "exec"), namespace)
+        return namespace
+
+    def test_triangle_center_and_inset(self):
+        shapes = self._shapes()
+        inside = shapes["mark_inside"]
+        triangle = shapes["MARK_SHAPE_TRIANGLE"]
+        inner = 1 - 40 * 2 * 3**0.5 / 220
+        self.assertTrue(inside(0, 0, triangle))
+        self.assertFalse(inside(0, 0, triangle, inner))
+        for u, v in ((0, 1), (-1, -0.5), (1, -0.5), (0, -0.5), (2/3, 0)):
+            for scale, expected in ((inner-0.001, False), (inner+0.001, True),
+                                    (0.999, True), (1.001, False)):
+                self.assertEqual(inside(u*scale, v*scale, triangle, inner), expected)
+
+    def test_half_ellipse_inside_test(self):
+        namespace = self._shapes()
         inside = namespace["mark_inside"]
         buckle = namespace["MARK_SHAPE_BUCKLE"]
         self.assertTrue(inside(0.92, -0.6, buckle))
@@ -51,6 +68,15 @@ class MirrorMarkerTests(unittest.TestCase):
         self.assertFalse(inside(0.0, -1.01, half))  # below the straight edge
         self.assertFalse(inside(0.9, 0.9, half))    # outside the curve
         self.assertTrue(inside(0.9, 0.9, namespace["MARK_SHAPE_RECT"]))
+
+    def test_dimension_semicircle_has_no_buckle_legs(self):
+        shapes = self._shapes()
+        inside = shapes["mark_inside"]
+        arc = shapes["MARK_SHAPE_SEMICIRCLE"]
+        self.assertTrue(inside(0, .96, arc, .9))
+        self.assertTrue(inside(0, .04, arc, .9))
+        self.assertFalse(inside(0, .5, arc, .9))
+        self.assertFalse(inside(.95, -.1, arc, .9))
 
     def test_standalone_has_no_project_dependency(self):
         source = (ROOT / "scripts" / "blender" / "100_marks.py").read_text(

@@ -17,7 +17,8 @@ Usage in Blender:
    plates) from the semantic SVG.
 4. Run this script, adjust the dialog and press OK. Re-running replaces the
    enabled marks and removes the switched-off ones. The dialog opens with the
-   settings last applied to the active cloth (stored in ``cc_marks_config``).
+   last successfully applied settings across files. The active cloth's
+   ``cc_marks_config`` is the fallback on first use.
    A cloth that fails is reported and left unchanged; the others are marked.
 
 The marks are drawn by the shared CC mark overlay scheme (see the block
@@ -105,6 +106,8 @@ LABEL_SURFACE_OFFSET = 0.01  # m outside the settled cloth surface
 # * ``rect`` (default): the whole box, ``max(|u|, |v|) < 1``;
 # * ``half_ellipse``: straight edge on v = -1, apex on v = 1,
 #   ``v > -1 and u^2 + ((v + 1) / 2)^2 < 1``.
+# * ``triangle``: centroid at (0, 0), corners (0, 1), (+/-1, -1/2).
+#   A positive inner scale cuts out a concentric, similar triangle.
 # mark_rebuild() derives everything else from those attributes, so any script
 # can rebuild without losing the marks written by another:
 # * faces touching a mark's box receive a copy of their base material whose
@@ -119,13 +122,19 @@ MARK_COLORS_PROPERTY = "cc_mark_colors"
 MARK_SHAPES_PROPERTY = "cc_mark_shapes"
 MARK_SHAPE_RECT = "rect"
 MARK_SHAPE_HALF_ELLIPSE = "half_ellipse"
+MARK_SHAPE_TRIANGLE = "triangle"
+MARK_SHAPE_SEMICIRCLE = "semicircle"
+MARK_INNER_SCALE_PREFIX = "cc_mark_inner_scale_"
 # Rounded buckle outline with straight legs extending 2/3 radius to the hem.
 MARK_SHAPE_BUCKLE = "buckle"
 BUCKLE_INNER_RADIUS = 0.84
 BUCKLE_BOTTOM = -2.0 / 3.0
 # Solid-image texels from the centre to the edge of the mark box: a rect needs
 # only 2x2 texels for exact edges, a curve needs more to look smooth.
-MARK_SOLID_HALF_TEXELS = {MARK_SHAPE_RECT: 1, MARK_SHAPE_HALF_ELLIPSE: 16, MARK_SHAPE_BUCKLE: 24}
+MARK_SOLID_HALF_TEXELS = {
+    MARK_SHAPE_RECT: 1, MARK_SHAPE_HALF_ELLIPSE: 16, MARK_SHAPE_BUCKLE: 24,
+    MARK_SHAPE_TRIANGLE: 64, MARK_SHAPE_SEMICIRCLE: 48,
+}
 MARK_OVERLAY_BASE_PROPERTY = "cc_marker_base_material"
 MARK_OVERLAY_KIND_PROPERTY = "cc_marker_kind"
 MARK_SOLID_UV_LAYER = "cc_mark_uv"
@@ -150,10 +159,51 @@ MARK_LEGACY_PROPERTIES = (
 )
 
 
-def mark_write(obj, kind, values, color, shape=MARK_SHAPE_RECT):
+def _mark_settings_file(key):
+    from pathlib import Path
+    directory = bpy.utils.user_resource("CONFIG", path="car_cover_marks")
+    if not directory:
+        raise OSError("找不到 Blender 用户配置目录")
+    return Path(directory) / (key + ".json")
+
+
+def mark_last_config(key, fallback):
+    """Per-tool dialog defaults survive changing the active cloth or .blend."""
+    import json
+    try:
+        saved = json.loads(_mark_settings_file(key).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return fallback
+    if not isinstance(saved, dict) or saved.get("front_axis") not in ("-X", "+X", "-Y", "+Y"):
+        return fallback
+    if any(not isinstance(v, dict) for k, v in saved.items() if k != "front_axis"):
+        return fallback
+    return saved
+
+
+def mark_remember_config(operator, key, config):
+    """Commit settings once, after at least one successful application."""
+    import json
+    import os
+    try:
+        path = _mark_settings_file(key)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temp = path.with_suffix(f".{os.getpid()}.tmp")
+        try:
+            temp.write_text(json.dumps(config, ensure_ascii=False, indent=2), encoding="utf-8")
+            temp.replace(path)
+        finally:
+            temp.unlink(missing_ok=True)
+    except OSError as error:
+        operator.report({"WARNING"}, f"标记已应用，无法保存下次默认值：{error}")
+
+
+def mark_write(obj, kind, values, color, shape=MARK_SHAPE_RECT, *, inner_scale=0.0):
     """Store one mark: flat (u, v) pairs per face corner, RGBA color, shape."""
     if shape not in MARK_SOLID_HALF_TEXELS:
         raise ValueError(f"未知标记形状：{shape}")
+    if not 0.0 <= inner_scale < 1.0:
+        raise ValueError("标记内外边长比必须大于等于 0 且小于 1。")
     mesh = obj.data
     name = MARK_ATTRIBUTE_PREFIX + kind
     attribute = mesh.attributes.get(name)
@@ -171,9 +221,17 @@ def mark_write(obj, kind, values, color, shape=MARK_SHAPE_RECT):
     shapes = _mark_shapes(obj)
     shapes[kind] = shape
     obj[MARK_SHAPES_PROPERTY] = shapes
+    key = MARK_INNER_SCALE_PREFIX + kind
+    if inner_scale:
+        obj[key] = float(inner_scale)
+    elif key in obj:
+        del obj[key]
 
 
 def mark_remove(obj, kind):
+    key = MARK_INNER_SCALE_PREFIX + kind
+    if key in obj:
+        del obj[key]
     attribute = obj.data.attributes.get(MARK_ATTRIBUTE_PREFIX + kind)
     if attribute is not None:
         obj.data.attributes.remove(attribute)
@@ -192,12 +250,18 @@ def mark_touches(values, loop_indices):
     return min(us) <= 1.0 and max(us) >= -1.0 and min(vs) <= 1.0 and max(vs) >= -1.0
 
 
-def mark_inside(u, v, shape):
+def mark_inside(u, v, shape, inner_scale=0.0):
     """Python twin of the shader test for one normalized point."""
+    if shape == MARK_SHAPE_SEMICIRCLE:
+        r2 = u*u + v*v
+        return v >= 0 and r2 < 1 and (r2 > inner_scale**2 or v < (1-inner_scale)*0.5)
     if shape == MARK_SHAPE_HALF_ELLIPSE:
         return v > -1.0 and u * u + ((v + 1.0) * 0.5) ** 2 < 1.0
     if shape == MARK_SHAPE_BUCKLE:
         return v >= BUCKLE_BOTTOM and BUCKLE_INNER_RADIUS ** 2 < u*u + max(v, 0.0)**2 < 1.0
+    if shape == MARK_SHAPE_TRIANGLE:
+        extent = max(1.5 * abs(u) + v, -2.0 * v)
+        return inner_scale <= extent < 1.0
     return max(abs(u), abs(v)) < 1.0
 
 
@@ -239,6 +303,7 @@ def mark_rebuild(obj):
     solid_uv = [0.0] * (len(mesh.loops) * 2)
     overlays = {}
     marked = {}
+    deco_faces = {}
     for polygon in mesh.polygons:
         loop_indices = polygon.loop_indices
         # A face touching several marks shows the first one in Solid view;
@@ -262,7 +327,13 @@ def mark_rebuild(obj):
                 obj, _mark_overlay_material(obj, base, kinds, shapes, kind)
             )
         polygon.material_index = overlays[key]
+        if kind.startswith("deco_") and "seam" in coordinates:
+            deco_faces.setdefault((overlays[key], kind), []).append(list(loop_indices))
         marked[polygon.index] = kind
+
+    for (slot, kind), faces in deco_faces.items():
+        if any(mark_touches(coordinates["seam"], face) for face in faces):
+            _mark_deco_preview(mesh.materials[slot], faces, solid_uv, coordinates["seam"], kinds["seam"])
 
     layer = mesh.uv_layers.get(MARK_SOLID_UV_LAYER) or mesh.uv_layers.new(
         name=MARK_SOLID_UV_LAYER
@@ -360,7 +431,12 @@ def _mark_shape(shapes, kind):
 
 def _mark_kinds(obj):
     kinds = {}
-    for kind, color in sorted(_mark_colors(obj).items()):
+    # Solid uses the first touching layer. Artwork sits above seams.
+    def priority(pair):
+        kind = pair[0]
+        return (not kind.startswith("deco_"), kind == "seam", kind)
+
+    for kind, color in sorted(_mark_colors(obj).items(), key=priority):
         attribute = obj.data.attributes.get(MARK_ATTRIBUTE_PREFIX + kind)
         if (
             attribute is not None
@@ -415,7 +491,7 @@ def _mark_math(nodes, links, operation, inputs, location):
     return node.outputs[0]
 
 
-def _mark_mask_factor(nodes, links, attribute_name, shape, x, y):
+def _mark_mask_factor(nodes, links, attribute_name, shape, x, y, inner_scale=0.0):
     """Return a socket that is 1 inside the normalized mark shape, else 0."""
     attribute = nodes.new("ShaderNodeAttribute")
     attribute.attribute_type = "GEOMETRY"
@@ -433,7 +509,7 @@ def _mark_mask_factor(nodes, links, attribute_name, shape, x, y):
         within = _mark_math(nodes, links, "LESS_THAN", (radius, 1.0), (x + 720, y))
         above = _mark_math(nodes, links, "GREATER_THAN", (v, -1.0), (x + 720, y - 160))
         return _mark_math(nodes, links, "MULTIPLY", (within, above), (x + 900, y))
-    if shape == MARK_SHAPE_BUCKLE:
+    if shape in {MARK_SHAPE_BUCKLE, MARK_SHAPE_SEMICIRCLE}:
         def math_node(op, a, b, dx, dy=0):
             return _mark_math(nodes, links, op, (a, b), (x + dx, y - dy))
 
@@ -442,19 +518,39 @@ def _mark_mask_factor(nodes, links, attribute_name, shape, x, y):
         vv = math_node("MULTIPLY", rise, rise, 540, 160)
         squared = math_node("ADD", uu, vv, 540)
         outer = math_node("LESS_THAN", squared, 1.0, 720)
-        inner = math_node("GREATER_THAN", squared, BUCKLE_INNER_RADIUS ** 2, 720, 160)
-        above = math_node("GREATER_THAN", v, BUCKLE_BOTTOM, 720, 320)
+        arc = shape == MARK_SHAPE_SEMICIRCLE
+        inner = math_node("GREATER_THAN", squared, (inner_scale if arc else BUCKLE_INNER_RADIUS) ** 2, 720, 160)
+        above = math_node("GREATER_THAN", v, 0.0 if arc else BUCKLE_BOTTOM, 720, 320)
+        if arc:
+            baseline = math_node("LESS_THAN", v, (1-inner_scale)*0.5, 720, 480)
+            inner = math_node("MAXIMUM", inner, baseline, 900, 160)
         ring = math_node("MULTIPLY", outer, inner, 900)
         return math_node("MULTIPLY", ring, above, 1080)
     absolute_u = _mark_math(nodes, links, "ABSOLUTE", (u,), (x + 360, y))
+    if shape == MARK_SHAPE_TRIANGLE:
+        slope = _mark_math(nodes, links, "MULTIPLY_ADD", (absolute_u, 1.5, v), (x + 540, y))
+        bottom = _mark_math(nodes, links, "MULTIPLY", (v, -2.0), (x + 540, y - 160))
+        extent = _mark_math(nodes, links, "MAXIMUM", (slope, bottom), (x + 720, y))
+        outer = _mark_math(nodes, links, "LESS_THAN", (extent, 1.0), (x + 900, y))
+        if not inner_scale:
+            return outer
+        hole = _mark_math(nodes, links, "LESS_THAN", (extent, inner_scale), (x + 900, y - 160))
+        return _mark_math(nodes, links, "SUBTRACT", (outer, hole), (x + 1080, y))
     absolute_v = _mark_math(nodes, links, "ABSOLUTE", (v,), (x + 360, y - 160))
     largest = _mark_math(nodes, links, "MAXIMUM", (absolute_u, absolute_v), (x + 540, y))
     return _mark_math(nodes, links, "LESS_THAN", (largest, 1.0), (x + 720, y))
 
 
-def _mark_solid_image(name, base_color, mark_color, shape):
+def _mark_solid_size(shape):
+    # Leave room around the small triangle for UVs on coarse cloth faces.
+    if shape == MARK_SHAPE_SEMICIRCLE:
+        return 512
+    return 256 if shape == MARK_SHAPE_TRIANGLE else MARK_SOLID_TEXTURE_SIZE
+
+
+def _mark_solid_image(name, base_color, mark_color, shape, inner_scale=0.0):
     """Image whose centre texels draw the mark shape, sampled with Closest."""
-    size = MARK_SOLID_TEXTURE_SIZE
+    size = _mark_solid_size(shape)
     half = MARK_SOLID_HALF_TEXELS[shape]
     centre = size // 2
     # Always start fresh: re-packing an already packed image after editing its
@@ -467,7 +563,7 @@ def _mark_solid_image(name, base_color, mark_color, shape):
     mark = [float(mark_color[0]), float(mark_color[1]), float(mark_color[2]), 1.0]
     for y in range(centre - half, centre + half):
         for x in range(centre - half, centre + half):
-            if mark_inside((x + 0.5 - centre) / half, (y + 0.5 - centre) / half, shape):
+            if mark_inside((x + 0.5 - centre) / half, (y + 0.5 - centre) / half, shape, inner_scale):
                 start = (y * size + x) * 4
                 pixels[start:start + 4] = mark
     image.pixels.foreach_set(pixels)
@@ -477,8 +573,51 @@ def _mark_solid_image(name, base_color, mark_color, shape):
 
 def _mark_solid_uv(u, v, shape):
     # Maps |u|, |v| <= 1 exactly onto the centre texels of the Solid image.
-    scale = MARK_SOLID_HALF_TEXELS[shape] / float(MARK_SOLID_TEXTURE_SIZE)
+    scale = MARK_SOLID_HALF_TEXELS[shape] / _mark_solid_size(shape)
     return 0.5 + u * scale, 0.5 + v * scale
+
+
+def _mark_deco_preview(material, faces, solid_uv, seam_uv, seam_color):
+    """Solid can only sample one image. Composite the seam behind the
+    artwork in a separate tile per face, including inside hollow shapes."""
+    import numpy as np
+
+    node = material.node_tree.nodes.active
+    image = node.image
+    size = image.size[0]
+    pixels = np.empty(size*size*4, dtype=np.float32)
+    image.pixels.foreach_get(pixels)
+    pixels = pixels.reshape(size, size, 4)
+    background = pixels[0, 0]
+    tile, pad = 96, 3
+    count = int(np.ceil(len(faces)**.5))
+    atlas = np.empty((count*tile, count*tile, 4), dtype=np.float32)
+    atlas[:] = background
+    coords = np.asarray(solid_uv).reshape(-1, 2)
+    seam = np.asarray(seam_uv).reshape(-1, 2)
+    grid = np.arange(tile)+.5
+    for n, loops in enumerate(faces):
+        uv = coords[loops]
+        scale = (tile-2*pad)/max(1e-8, np.ptp(uv, axis=0).max())
+        origin = uv.min(axis=0)-pad/scale
+        local = (uv-origin)*scale
+        x, y = n % count * tile, n // count * tile
+        # The seam U coordinate is the linearly interpolated distance to
+        # the seam, in band widths. Each triangle has its own affine map.
+        u, v, offset = np.linalg.lstsq(np.column_stack((local, np.ones(len(loops)))),
+                                       seam[loops, 0], rcond=None)[0]
+        band = abs(grid[None, :]*u + grid[:, None]*v + offset) < 1
+        sample = np.clip(((origin[:, None]+grid/scale)*size).astype(int), 0, size-1)
+        rgba = pixels[sample[1, :, None], sample[0, None, :]]
+        rgba[band & np.all(rgba == background, axis=2)] = seam_color
+        atlas[y:y+tile, x:x+tile] = rgba
+        for loop, xy in zip(loops, (local+[x, y])/(count*tile)):
+            solid_uv[loop*2:loop*2+2] = xy
+    name = image.name
+    bpy.data.images.remove(image)
+    node.image = bpy.data.images.new(name, count*tile, count*tile, alpha=False, float_buffer=True)
+    node.image.pixels.foreach_set(atlas.ravel())
+    node.image.pack()
 
 
 def _mark_overlay_material(obj, base, kinds, shapes, kind):
@@ -514,11 +653,12 @@ def _mark_overlay_material(obj, base, kinds, shapes, kind):
         current = rgb.outputs[0]
 
     x = principled.location.x - 1600
-    for row, (mask_kind, mask_color) in enumerate(kinds.items()):
+    # The last shader mix is on top, the opposite of Solid's first hit.
+    for row, (mask_kind, mask_color) in enumerate(reversed(kinds.items())):
         y = principled.location.y + 200 - row * 400
         factor = _mark_mask_factor(
             nodes, links, MARK_ATTRIBUTE_PREFIX + mask_kind,
-            _mark_shape(shapes, mask_kind), x, y,
+            _mark_shape(shapes, mask_kind), x, y, obj.get(MARK_INNER_SCALE_PREFIX + mask_kind, 0.0),
         )
         mix = nodes.new("ShaderNodeMix")
         mix.data_type = "RGBA"
@@ -538,7 +678,10 @@ def _mark_overlay_material(obj, base, kinds, shapes, kind):
     # Solid-view preview only: left unlinked so EEVEE/Cycles ignore it.
     preview = nodes.new("ShaderNodeTexImage")
     preview.name = preview.label = "CC Solid View Mark"
-    preview.image = _mark_solid_image(name, solid_base, kinds[kind], _mark_shape(shapes, kind))
+    preview.image = _mark_solid_image(
+        name, solid_base, kinds[kind], _mark_shape(shapes, kind),
+        obj.get(MARK_INNER_SCALE_PREFIX + kind, 0.0),
+    )
     preview.interpolation = "Closest"
     preview.extension = "EXTEND"
     preview.location = (principled.location.x - 700, principled.location.y + 700)
@@ -1122,9 +1265,9 @@ def apply_marks(cloth=None, config=None, kinds=MARK_KINDS):
 
     Marks outside ``kinds`` are left untouched. Returns {kind: face count}.
     """
-    config = _merged_config(config)
-    _front_axis(config)
     cloth = cloth or _active_cloth()
+    config = initial_config(cloth) if config is None else _merged_config(config)
+    _front_axis(config)
     world = mark_evaluated_vertices(cloth)
     panels = _Panels(cloth, world)
     results = {
@@ -1195,6 +1338,10 @@ def _stored_config(cloth):
     except (TypeError, ValueError):
         return {}
     return stored if isinstance(stored, dict) else {}
+
+
+def initial_config(cloth):
+    return _merged_config(mark_last_config(CONFIG_PROPERTY, _stored_config(cloth)))
 
 
 # ------------------------------------------------------------------ dialog
@@ -1358,14 +1505,14 @@ class CC_OT_setup_marks(bpy.types.Operator):
         except RuntimeError as error:
             self.report({"ERROR"}, str(error))
             return {"CANCELLED"}
-        done, failed = apply_marks_to_cloths(
-            cloths, _settings_to_config(context.window_manager)
-        )
+        config = _settings_to_config(context.window_manager)
+        done, failed = apply_marks_to_cloths(cloths, config)
         for name, message in failed.items():
             self.report({"WARNING"}, f"{name}：{message}")
         if not done:
             self.report({"ERROR"}, f"{len(failed)} 个物体全部标记失败，详见警告。")
             return {"CANCELLED"}
+        mark_remember_config(self, CONFIG_PROPERTY, config)
         mark_show_solid_texture(context)
         if len(done) == 1 and not failed:
             counts = next(iter(done.values()))
@@ -1379,10 +1526,12 @@ class CC_OT_setup_marks(bpy.types.Operator):
         return {"FINISHED"}
 
     def invoke(self, context, event):
-        # Start from the settings last applied to this cloth.
-        active = context.view_layer.objects.active
-        if active is not None and CONFIG_PROPERTY in active:
-            _config_to_settings(context.window_manager, _stored_config(active))
+        try:
+            cloth = target_cloths(context)[0]
+        except RuntimeError as error:
+            self.report({"ERROR"}, str(error))
+            return {"CANCELLED"}
+        _config_to_settings(context.window_manager, initial_config(cloth))
         return context.window_manager.invoke_props_dialog(self, width=560)
 
 
@@ -1397,7 +1546,8 @@ def launch_marks_dialog():
     _register_settings()
     bpy.utils.register_class(CC_OT_setup_marks)
     if bpy.app.background:
-        return apply_marks_to_cloths(target_cloths(), copy.deepcopy(MARKS_CONFIG))
+        cloths = target_cloths()
+        return apply_marks_to_cloths(cloths, initial_config(cloths[0]))
     return bpy.ops.cc.setup_marks("INVOKE_DEFAULT")
 
 

@@ -1,13 +1,17 @@
 """Run with Blender --background --factory-startup --python-exit-code 1."""
 
+import os
 from pathlib import Path
 import runpy
+import tempfile
 from types import SimpleNamespace
 from unittest.mock import Mock
 
 import bpy
 
 
+preferences = tempfile.TemporaryDirectory()
+os.environ["BLENDER_USER_CONFIG"] = preferences.name
 scripts = Path(__file__).resolve().parents[2] / "scripts"
 menu = runpy.run_path(str(scripts / "startup/car_cover_tools.py"))
 script = "102_hem_buckles.py"

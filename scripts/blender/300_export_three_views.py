@@ -204,7 +204,7 @@ class CC_OT_export_three_views(bpy.types.Operator):
         name="左侧车身透显", subtype='PERCENTAGE', min=0, max=100, default=60,
         description="调整车衣下方的车身可见程度，彩色标记保留更高的不透明度")
     fit_check: bpy.props.BoolProperty(name="套车检查", default=True,
-        description="车衣网格按距车身远近着色，橙线标出下摆。普通网格按原方式导出")
+        description="绿近身，蓝悬空，紫折痕，橙红表示估算拉伸，橙线标出下摆。无平面参照时省略拉伸")
     open_folder: bpy.props.BoolProperty(name="导出后打开目录", default=True)
 
     def invoke(self, context, event):

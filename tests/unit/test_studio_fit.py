@@ -88,6 +88,7 @@ def test_hail_fabric_mapping(pair):
         xml = xml.replace(f'id="PANEL_{side}"', f'id="PANEL_{side}" data-fabric="soft"')
     svg.write_text(xml)
     job = fit.inputs(car, svg)
+    assert job["pattern"]["eva_bend"] == 16.0
     assert job["pattern"]["fabrics"] == {
         "PANEL_TOP": "firm",
         "PANEL_LEFT": "soft",
@@ -98,6 +99,8 @@ def test_hail_fabric_mapping(pair):
     fit.write(bake.with_name("input.json"), job)
     args = ["--model", str(car), "--svg", str(svg), "--baked", str(bake), "--check"]
     fit.main(args)
+    with pytest.raises(SystemExit):
+        fit.main([*args, "--eva-bend", "17"])
     with pytest.raises(ValueError, match="抗弯"):
         fit.main([*args, "--eva-bend", "1.35"])
     job["pattern"].pop("eva_bend")

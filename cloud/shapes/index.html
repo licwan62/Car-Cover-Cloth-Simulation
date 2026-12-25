@@ -1,0 +1,54 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>耳位分析</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:14px/1.55 "Segoe UI","Microsoft YaHei",sans-serif;background:var(--ui-bg,#f1f4fa);color:var(--ui-ink,#14243c);--card:var(--ui-card,#fff);--line:var(--ui-line,#dce3ed);--muted:var(--ui-muted,#546984);--accent:var(--ui-accent,#215bd1);font-variant-numeric:tabular-nums}
+main{padding:16px}header,footer,nav{display:flex;flex-wrap:wrap;gap:9px;align-items:center}header,footer{padding:14px 18px;background:var(--card)}h1,h2{font-size:19px;margin:0}h1{margin-right:14px}button,a,input,select{font:inherit;border:1px solid var(--line);background:var(--card);color:inherit;border-radius:9px;padding:8px 12px;min-width:0}input{flex:1;max-width:440px}button,a,tbody tr{cursor:pointer}a{color:var(--accent);text-decoration:none}.primary{background:var(--ui-brand,#295fe1);color:white}small,p,th,summary{color:var(--muted)}small{display:block;font-size:12px}summary{cursor:pointer}button:disabled{opacity:.45}#status{margin:0 auto 0 0}main>section{border-radius:14px;overflow:hidden;background:var(--card);border:1px solid var(--line)}table{border-collapse:collapse;width:100%}td,th{text-align:right;border-bottom:1px solid var(--line);padding:12px 15px}th{font-size:13px;font-weight:500;background:var(--ui-head,#f8faff)}td:first-child,th:first-child{text-align:left}tbody tr:is(:hover,:focus-visible){background:var(--ui-light,#eaf1ff)}
+dialog{background:var(--card);color:inherit;border:0;margin:0 0 0 auto;padding:0;max-height:100dvh;height:100dvh;width:min(610px,96vw);max-width:none;overscroll-behavior:contain}dialog::backdrop{background:#06152966}body:has(dialog[open]){overflow:hidden}#inside{padding:18px}dialog header{position:sticky;top:0;z-index:1;flex-wrap:nowrap;border-bottom:1px solid var(--line)}dialog h2{flex:1;font-size:17px}#facts{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin:15px 0}#facts b{font-size:19px}svg{display:block;width:100%;background:#11253b;border-radius:12px;margin-top:12px}svg text{fill:#e1f1ff;font-size:14px}#back{margin-left:auto}#spec{overflow-wrap:anywhere}nav a{flex:1;text-align:center;white-space:nowrap}details{margin-top:14px}
+@media(max-width:880px){main{padding:8px}header,footer{padding:10px;gap:6px}button,a,select,input{min-height:44px;font-size:14px;padding:8px}h1{width:100%;font-size:17px}input{flex:1 0 100%;max-width:none;font-size:16px}thead{display:none}table,tbody{display:block}tr{display:grid;grid-template-columns:repeat(2,1fr);border-bottom:1px solid var(--line);padding:11px;gap:6px}td{text-align:left;border:0;padding:0}td:first-child{grid-column:1/-1}td[data-k]:before{content:attr(data-k);display:block;font-size:12px;color:var(--muted)}dialog{margin:auto 0 0;width:100%;max-height:92dvh;border-radius:18px 18px 0 0}#inside{padding:12px}#facts{gap:9px}nav a{font-size:13px}#status{width:100%}}
+td:nth-child(2){color:var(--accent);font-weight:700;font-size:16px}</style></head>
+<body>
+<header><h1>耳位分析</h1><input type="search" id="search" aria-label="查找车辆" placeholder="车位、车型、尺码、规格 ID"><select id="filter" aria-label="识别状态"><option value="">全部状态</option><option value="yes">已估算</option><option value="no">待核</option></select><button id="export" class="primary">导出 CSV</button><a href="../compare/#B09,F10,H10;3D;overlay;0">3D 展示台</a></header>
+<main><section><footer><span id="status" role="status">载入模型…</span><select id="sort" aria-label="排序"><option value="slot">按车位</option><option value="arc">镜根弧长从低到高</option><option value="body_pct">去镜圆润度从低到高</option><option value="front">镜根距车头从小到大</option><option value="offset">中线至镜根从小到大</option></select></footer>
+<table><thead><tr><th>模型 / 车位</th><th>镜根弧长</th><th>镜根距车头</th><th>中线至镜根</th><th>去镜圆润度</th></tr></thead><tbody id="rows"></tbody></table>
+<footer><button id="back">上一页</button><span id="page"></span><button id="next">下一页</button></footer></section>
+</main>
+<dialog class="record-sheet" id="drawer" aria-labelledby="title"><header><h2 id="title"></h2><button id="close">关闭</button></header><div id="inside"></div></dialog>
+<script>
+const $=s=>document.getElementById(s),params=new URLSearchParams(location.search),esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const columns={arc:'镜根弧长',front:'镜根距车头',offset:'中线至镜根',body_pct:'去镜圆润度'};
+const value=(r,k)=>r[k]==null?'—':r[k]+(k.endsWith('_pct')?'%':'');
+let data=[],list=[],page=0,last;
+function draw(){
+ const words=$('search').value.toLowerCase().trim().split(/\s+/),key=$('sort').value;
+ list=data.filter(c=>words.every(w=>[c.id,c.name,c.query,c.slot,c.size,c.dimension,c.category].join(' ').toLowerCase().includes(w))&&(!$('filter').value||$('filter').value===(c.shape.front?'yes':'no')));
+ list.sort((a,b)=> (key==='slot'?0:(a.shape[key]??1e7)-(b.shape[key]??1e7))||(a.slot||'~').localeCompare(b.slot||'~'));
+ const n=Math.max(1,Math.ceil(list.length/15));page=Math.max(0,Math.min(page,n-1));
+ $('status').textContent=list.length+' 辆 · '+list.filter(c=>c.shape.front).length+' 辆有耳位估算 · mm';
+ $('back').disabled=!page;$('next').disabled=page>=n-1;$('page').textContent=(page+1)+' / '+n;
+ $('rows').innerHTML=list.slice(page*15,page*15+15).map(c=>'<tr tabindex="0" data-id="'+esc(c.id)+'"><td><b>'+esc(c.name)+'</b><small>'+esc([c.slot,c.size,c.shape.reason?'耳位待核':'自动估算'].filter(Boolean).join(' · '))+'</small></td>'+Object.entries(columns).map(([k,t])=>'<td data-k="'+t+'">'+esc(value(c.shape,k))+'</td>').join('')+'</tr>').join('')||'<tr><td colspan="5">没有匹配的模型，试试车系名称</td></tr>';
+}
+__DIAGRAM__
+function show(c,el){
+ last=el;const r=c.shape,q=encodeURIComponent(c.query||c.name),s=encodeURIComponent(c.slot||'');
+ $('title').textContent=c.name;
+ $('inside').innerHTML='<nav>'+(s?'<a href="../compare/#'+s+';3D;overlay;0;auto;7">3D 顶视</a>':'')+'<a href="/car/size-match.html?view=full&q='+q+'">尺码配对</a><a href="../effects/?q='+q+'">套车图</a><a href="../effects/?model='+encodeURIComponent(c.id)+'">模型审核</a></nav>'+
+ diagrams(c)+
+ '<details id="spec"><summary>模型与关联依据</summary>'+esc(c.id)+' · '+esc(c.dims.join(' × '))+' mm<br>'+esc(c.dimension||'未绑定规格')+' · '+(c.approved?'人工审核关联':'未人工核准')+'<br>'+esc(r.version)+' · '+esc(c.sha)+'</details>';
+ history.pushState({...history.state,ear:true},'');$('drawer').showModal();$('drawer').scrollTop=0;
+}
+$('rows').onclick=e=>{let tr=e.target.closest('[data-id]');if(tr)show(data.find(c=>c.id===tr.dataset.id),tr)};
+$('rows').onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();e.target.click()}};
+$('close').onclick=()=>$('drawer').close();
+$('drawer').onpointerdown=e=>{if(e.target===$('drawer'))$('drawer').close()};
+onpopstate=()=>{if($('drawer').open)$('drawer').close()};
+$('drawer').onclose=()=>{if(history.state?.ear)history.back();(last||$('search')).focus({preventScroll:true})};
+for(const k of ['search','sort','filter'])$(k).oninput=()=>{page=0;draw()};
+$('back').onclick=()=>{page--;draw()};$('next').onclick=()=>{page++;draw()};
+$('export').onclick=()=>{
+ const rows=[['模型ID','车位','名称','尺码','规格','关联','识别状态',...Object.entries(columns).map(([k,t])=>t+(k.endsWith('_pct')?' %':' mm')),'图上侧镜根弧长 mm','图下侧镜根弧长 mm','版本','源文件SHA256'],...list.map(c=>[c.id,c.slot,c.name,c.size,c.dimension,c.approved?'已审核':'未核',c.shape.reason||'估算',...Object.keys(columns).map(k=>c.shape[k]),c.shape.sides?.[0].arc,c.shape.sides?.[1].arc,c.shape.version,c.sha])];
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\uFEFF'+rows.map(row=>row.map(v=>'"'+String(v??'').replace(/^[=+@-]/,"'$&").replaceAll('"','""')+'"').join(',')).join('\r\n')],{type:'text/csv'}));a.download='车身轮廓与耳位.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);
+};
+fetch('data').then(r=>r.json()).then(d=>{
+ data=d.models;$('search').value=params.get('q')||'';draw();
+ const id=params.get('id');if(id&&data.some(c=>c.id===id)){page=Math.floor(list.findIndex(c=>c.id===id)/15);draw();show(data.find(c=>c.id===id),[...$('rows').children].find(tr=>tr.dataset.id===id))}
+}).catch(()=>$('status').textContent='无法读取台账，请检查登录后刷新');
+</script></body></html>

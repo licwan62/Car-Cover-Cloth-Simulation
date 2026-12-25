@@ -1,3 +1,4 @@
+import cloud_store
 """Read-only F1 specification lookup and reviewed preview exchange."""
 
 import io, json, zipfile
@@ -65,7 +66,7 @@ def package(db, j):
             raw = db.execute(
                 "select body from images where job=? and angle=?", (j["id"], angle)
             ).fetchone()[0]
-            z.writestr(zipfile.ZipInfo(folder + name + ".png"), raw)
+            z.writestr(zipfile.ZipInfo(folder + name + ".png"), cloud_store.unpack(raw))
         z.writestr(zipfile.ZipInfo(folder + "metadata.json"), json.dumps(meta))
     out.seek(0)
     return out

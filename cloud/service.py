@@ -1,13 +1,14 @@
+import cloud_store
 """One station. All mutations, including leases, serialize through SQLite."""
 
 import base64, hashlib, hmac, io, json, os, re, secrets, sqlite3, time
 from pathlib import Path
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
-from flask import Flask, request, g, abort, send_from_directory, send_file
+from flask import Flask, request, g, abort, redirect, send_from_directory, send_file
 from PIL import Image
 
-import delta, gallery, exports, handoff
+import delta, gallery, exports, handoff, compare_oss
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 16 * 1024**2
@@ -186,7 +187,105 @@ def private(response):
 
 @app.get(BASE)
 def index():
+    from urllib.parse import urlencode
+    args = urlencode(request.args, doseq=True)
+    return redirect(BASE + "effects/" + ("?" + args if args else ""), 302)
+
+
+@app.get(BASE + "effects/")
+def effects():
     return send_from_directory(ROOT, "index.html")
+
+
+@app.get(BASE + "shapes/")
+def shape_book():
+    return send_from_directory(ROOT / "shapes", "index.html")
+
+
+@app.get(BASE + "shapes/links.js")
+def shape_navigation():
+    return send_from_directory(ROOT / "shapes", "links.js", mimetype="text/javascript")
+
+
+def measurements(db):
+    seed = ROOT / "shapes" / "measurements.json"
+    rows = json.loads(seed.read_bytes()) if seed.exists() else {}
+    rows.update(delta.state(db, "measurements"))
+    return rows
+
+
+@app.get(BASE + "shapes/data")
+def shape_records():
+    slots = json.loads((ROOT / "shapes" / "slots.json").read_bytes())
+    with connect() as db:
+        db.execute("begin")
+        models = delta.catalog(db, DATA)["models"]
+        stored = measurements(db)
+        result = []
+        requested = request.args.get("id")
+        for mid, model in models.items():
+            if requested and mid != requested:
+                continue
+            sha = model["file_sha256"]
+            row = stored.get(mid, {})
+            slot = slots.get(mid, {})
+            if slot.get("file") != sha:
+                slot = {}
+            if row.get("file") != sha:
+                row = {"reason": "等待工作站测量"}
+            rev = review(db, model)
+            approved = rev.get("status") == "通过"
+            dimension = rev.get("dimension") if approved else model.get("vehicle_id")
+            candidates = model.get("vehicle_candidates", [])
+            if not approved and not dimension and len(candidates)==1:
+                dimension = candidates[0]["id"]
+            match = next((v for v in candidates if v["id"] == dimension), {})
+            data = dict(id=mid, name=model["name"], sha=sha, category=model["category"],
+                        dims=[model[k+"_mm"] for k in ("length","width","height")],
+                        slot=slot.get("slot"), size=slot.get("size") or model.get("size"),
+                        dimension=dimension, approved=approved, market=match.get("market"),
+                        query=" ".join(filter(None,[match.get("make"),match.get("model")])),
+                        shape=row)
+            if request.args.get("brief") == "1":
+                data["shape"] = {k:row.get(k) for k in ("front","offset","arc","body_pct","reason")}
+                data.pop("sha")
+            result.append(data)
+    return dict(models=result)
+
+
+@app.get(BASE + "compare/")
+def vehicle_comparison():
+    return send_from_directory(ROOT / "compare_site", "index.html")
+
+
+@app.get(BASE + "compare/models/<name>")
+def comparison_model(name):
+    if re.fullmatch(r"[A-H][0-9]{2}-[0-9a-f]{16}\.glb", name):
+        if request.method != "GET":
+            abort(405)
+        try:
+            url = compare_oss.model_url(name)
+        except Exception:
+            app.logger.error("Comparison OSS signer unavailable")
+            abort(503)
+        if not url:
+            abort(404)
+        return "", 302, {"Location": url, "Referrer-Policy": "no-referrer"}
+    elif re.fullmatch(r"viewer-[0-9a-f]{16}\.js", name):
+        mime = "text/javascript"
+    else:
+        abort(404)
+    return send_from_directory(ROOT / "compare_site" / "models", name, mimetype=mime)
+
+
+@app.get(BASE + "compare/<name>")
+def comparison_preview(name):
+    if not re.fullmatch(r"[A-H][0-9]{2}\.webp", name):
+        abort(404)
+    h=cloud_store.lookup("compare_site",name)
+    if h:
+        return send_file(io.BytesIO(cloud_store.fetch("compare_site/"+h,h)),download_name=name,etag=h)
+    return send_from_directory(ROOT / "compare_site", name, mimetype="image/webp")
 
 
 @app.get(BASE + "images/<name>")
@@ -197,7 +296,10 @@ def pic(name):
                 "select body from previews where id=?", (name[:-5],)
             ).fetchone()
             check(row, 404)
-            return send_file(io.BytesIO(row[0]), mimetype="image/webp")
+            return send_file(io.BytesIO(cloud_store.unpack(row[0])), mimetype="image/webp")
+    h=cloud_store.lookup("images",name)
+    if h:
+        return send_file(io.BytesIO(cloud_store.fetch("images/"+h,h)),download_name=name,etag=h)
     return send_from_directory(ROOT / "images", name)
 
 
@@ -208,7 +310,7 @@ def result(i, angle):
             "select body from images where job=? and angle=?", (i, angle)
         ).fetchone()
         check(row, 404)
-        return send_file(io.BytesIO(row[0]), mimetype="image/png")
+        return send_file(io.BytesIO(cloud_store.unpack(row[0])), mimetype="image/png")
 
 
 @app.get(BASE + "data")
@@ -358,13 +460,23 @@ def device():
             return {}
         current = delta.catalog(db, DATA)
         if a == "delta":
+            sync = delta.state(db, "sync")
             result = delta.push(db, current, d)
+            if d.get("commit") and sync.get("pending") and not result.get("error"):
+                incoming = d.get("shapes", {})
+                updated = delta.catalog(db, DATA)["models"]
+                for mid, row in incoming.items():
+                    check(mid in updated and row.get("file") == updated[mid]["file_sha256"], 409)
+                    check(len(json.dumps(row)) < 65536 and row.get("version"), 400)
+                if incoming:
+                    delta.save(db, "measurements", {**delta.state(db, "measurements"), **incoming})
             if d.get("commit"):
                 event(db, "synced", result)
             return result
         if a == "relay":
             pending = delta.plan(db, current, ROOT)
             if pending:
+                pending["shape_keys"] = {i: delta.digest(r) for i,r in measurements(db).items()}
                 return pending
             items = [j for j in jobs(db) if j.get("kind") == "301"]
             for j in items:

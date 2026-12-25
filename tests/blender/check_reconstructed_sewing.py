@@ -35,7 +35,14 @@ for v in mesh.vertices:
     assert len(found) == 1
     owner.append(found.pop())
 assert len(set(owner)) == obj["cloth_panel_count"] == len(layers["PANEL"])
-firm = obj.vertex_groups[cloth.settings.vertex_group_bending].index
+firm = obj.vertex_groups["CC_FABRIC_FIRM"].index
+assert cloth.settings.vertex_group_bending == "CC_FOAM_BEND"
+assert cloth.settings.vertex_group_structural_stiffness == "CC_FOAM_TENSION"
+assert cloth.settings.tension_stiffness_max == 200
+assert cloth.settings.compression_stiffness == cloth.settings.compression_stiffness_max == 68
+assert obj["cloth_firm_bending_final"] == 320
+assert math.isclose(cloth.settings.mass, .30, abs_tol=1e-6)
+assert math.isclose(cloth.settings.air_damping, 3.6, abs_tol=1e-6)
 firm_owners = {obj.vertex_groups[p.get("id")].index for p in layers["PANEL"]
                if p.get("data-fabric") == "firm"}
 assert len(firm_owners) == 5 + sum(p.get("id") in {"PANEL_STRIPUPPER2", "PANEL_STRIPLOWER2"}
@@ -44,6 +51,21 @@ assert all(any(g.group == firm for g in v.groups) == (owner[v.index] in firm_own
            for v in mesh.vertices)
 springs = [tuple(e.vertices) for e in mesh.edges if e.is_loose]
 assert len(springs) == obj["semantic_sewing_edges"] > 0
+stitches = {i for edge in springs for i in edge}
+bend = obj.vertex_groups["CC_FOAM_BEND"]
+tension = obj.vertex_groups["CC_FOAM_TENSION"]
+assert any(.16 < bend.weight(i) < .99 for i in range(len(owner)) if owner[i] in firm_owners)
+assert any(math.isclose(bend.weight(i), .15, abs_tol=1e-6)
+           for i in range(len(owner)) if owner[i] in firm_owners)
+for i, panel in enumerate(owner):
+    effective = 22 + 178 * tension.weight(i)
+    if panel not in firm_owners:
+        assert math.isclose(effective, 75, abs_tol=1e-4)
+        assert all(g.group != bend.index for g in mesh.vertices[i].groups)
+    elif i in stitches:
+        assert bend.weight(i) == 1 and effective == 200
+    else:
+        assert math.isclose((bend.weight(i) - .15) / .85, tension.weight(i), abs_tol=1e-6)
 assert all(owner[a] != owner[b] for a,b in springs)
 assert all(len({owner[i] for i in face.vertices}) == 1 for face in mesh.polygons)
 colors = []
@@ -51,6 +73,10 @@ for material in mesh.materials:
     nodes = material.node_tree.nodes
     preview = nodes.active
     assert preview.type == "TEX_IMAGE" and not preview.outputs[0].is_linked
+    # A printed mark can put a stitch in the first atlas texel. Read the
+    # underlying fabric for those faces, still checking plain seam backgrounds.
+    if material.get("cc_marker_kind", "").startswith("deco_"):
+        preview = nodes["CC Fabric Preview"]
     colors.append(tuple(preview.image.pixels[:3]))
     assert tuple(material.diffuse_color) == tuple(mesh.materials[0].diffuse_color)
 for face in mesh.polygons:
@@ -76,7 +102,12 @@ for f in range(scene.frame_start,scene.frame_end+1):
     scene.frame_set(f)
     evaluated = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
     settings = evaluated.modifiers[cloth.name].settings
-    assert math.isclose(settings.bending_stiffness_max, settings.bending_stiffness * 1.35, rel_tol=1e-5)
+    base = 12 + 8 * min(1, max(0, (f - scene.frame_start - 2) / 3))
+    assert math.isclose(settings.bending_stiffness, base, rel_tol=1e-5)
+    assert math.isclose(settings.bending_stiffness_max, base * 16, rel_tol=1e-5)
+    face = 75 - 53 * min(1, max(0, (f - scene.frame_start - 5) / 5))
+    assert math.isclose(settings.tension_stiffness, face, rel_tol=1e-5)
+    assert settings.tension_stiffness_max == 200
     result = evaluated.data
     assert all(math.isfinite(n) for v in result.vertices for n in v.co)
     if f in (scene.frame_start, scene.frame_start+9):

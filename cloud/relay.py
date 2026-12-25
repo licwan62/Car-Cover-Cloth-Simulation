@@ -22,6 +22,8 @@ def sync(j):
     cat = batch.read(stage / "bundle/assets.json")
     if cat["a0"] != j["a0"] or cat["engine"] != j["engine"]:
         raise ValueError("Baseline changed")
+    from shape_measure import collect
+    shapes = collect(cat["models"], tolerate_errors=True)
     change = {}
     pics = {}
     for k in ("models", "patterns"):
@@ -40,7 +42,7 @@ def sync(j):
     for h, b in pics.items():
         call("delta", id=j["id"], pics={h: b})
     receipt = call(
-        "delta", id=j["id"], commit=True, a0=cat["a0"], engine=cat["engine"], **change
+        "delta", id=j["id"], commit=True, a0=cat["a0"], engine=cat["engine"], shapes={i:r for i,r in shapes.items() if j.get("shape_keys",{}).get(i)!=digest(r)}, **change
     )
     if receipt.get("error"):
         raise ValueError("Sync refused")

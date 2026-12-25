@@ -1,5 +1,6 @@
 """Authenticated by the site's nginx location. All working files are request-local."""
 import base64
+from collections import defaultdict, deque
 import io
 import json
 from pathlib import Path
@@ -73,26 +74,33 @@ def filename(text):
     return clean
 
 
-def write_pdf(doc, pages, path):
+def write_pdf(doc, pages, path, *, for_corel=True):
     with pymupdf.open() as out:
         for i in pages:
             out.insert_pdf(doc, from_page=i-1, to_page=i-1, links=False, annots=False)
-        for p in out:
-            out.xref_set_key(p.xref, "PieceInfo", "null")
-        out.save(path, garbage=4, deflate=True)
+        if not for_corel:
+            out.save(path, garbage=4, deflate=True)
+            return
+        normalize_pdf(io.BytesIO(out.tobytes(garbage=4, deflate=True)), path)
+
+
+def normalize_pdf(source, target):
+    # CorelDRAW 2026 hangs on /PieceInfo null and ignores Illustrator's /UserUnit.
+    from pypdf import PdfReader, PdfWriter
+    with PdfWriter() as writer:
+        for original in PdfReader(source).pages:
+            page = writer.add_page(original, excluded_keys=["/PieceInfo"])
+            factor = page.user_unit
+            if factor != 1:
+                page.scale_by(factor)
+            page.pop("/UserUnit", None)
+        writer.write(target)
 
 
 def plot(pdf, output):
     # Poppler first interprets the PDF and emits PostScript; the plotter receives vectors.
-    from pypdf import PdfReader, PdfWriter
     normalized = pdf.with_suffix(".plot.pdf")
-    with PdfWriter() as writer:
-        page = writer.add_page(PdfReader(pdf).pages[0], excluded_keys=["/PieceInfo"])
-        factor = page.user_unit
-        if factor != 1:
-            page.scale_by(factor)
-            page.pop("/UserUnit", None)
-        writer.write(normalized)
+    normalize_pdf(pdf, normalized)
     ps = pdf.with_suffix(".ps")
     try:
         for args in (["pdftops", "-origpagesizes", str(normalized), str(ps)],
@@ -119,6 +127,64 @@ def ordered_pages(spec, order, count):
     return order
 
 
+def duplicate_panels(page):
+    """Compare large overlapping outlines after translation, including Bézier handles."""
+    mm = 72 / 25.4
+    seen = defaultdict(lambda: deque(maxlen=64))
+    pairs = []
+    for path in page.get_cdrawings():
+        layer = (path.get("layer") or "").lower()
+        if layer.startswith(("dimension", "deco", "pics", "hem", "seam", "标注", "尺寸")):
+            continue
+        box = pymupdf.Rect(path["rect"])
+        if max(box.width, box.height) < 100 * mm or min(box.width, box.height) < 25 * mm:
+            continue
+        items = path["items"]
+        if len(items) == 1 and items[0][0] == "re" and layer in ("panel", "panels", "01_panel", "裁片"):
+            coords = ()
+        elif 3 <= len(items) <= 512 and all(i[0] in ("l", "c") for i in items):
+            if not (path.get("closePath") or "f" in path["type"] or items[0][1] == items[-1][-1]):
+                continue
+            coords = tuple(v for item in items for x, y in item[1:] for v in (x-box.x0, y-box.y0))
+        else:
+            continue
+        key = tuple(item[0] for item in items)
+        for other, points in seen[key]:
+            # Coincident fill/stroke layers are common on material layout boards.
+            if max(abs(box.x0-other.x0), abs(box.y0-other.y0)) <= .25*mm:
+                continue
+            if abs(box.width-other.width) > .25*mm or abs(box.height-other.height) > .25*mm:
+                continue
+            if (box & other).get_area() < .65 * max(box.get_area(), other.get_area()):
+                continue
+            if all(abs(a-b) <= .25*mm for a, b in zip(coords, points)):
+                pairs.append((box, other))
+                break
+        seen[key].append((box, coords))
+    return pairs
+
+
+def panel_warning(page, name, preview=True):
+    pairs = duplicate_panels(page)
+    if not pairs:
+        return None
+    a, b = pairs[0]
+    result = dict(file=name, page=page.number+1, count=len(pairs),
+                  dx=round(abs(a.x0-b.x0)*2.54/72, 2), dy=round(abs(a.y0-b.y0)*2.54/72, 2))
+    if not preview:
+        return result
+    scale = min(460 / page.rect.width, 230 / page.rect.height)
+    result["boxes"] = []
+    for pair in pairs[:12]:
+        for rect in pair:
+            box = rect * page.rotation_matrix
+            result["boxes"].append([round(100*v/size, 3) for v, size in zip(
+                (box.x0, box.y0, box.width, box.height), (page.rect.width, page.rect.height)*2)])
+    png = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale)).tobytes("png")
+    result["preview"] = base64.b64encode(png).decode("ascii")
+    return result
+
+
 @app.post("/export")
 def export():
     kind = request.form.get("format")
@@ -137,6 +203,17 @@ def export():
     orders = json.loads(request.form["orders"]) if "orders" in request.form else [None] * len(files)
     if not isinstance(orders, list) or len(orders) != len(files):
         raise ValueError("画板顺序与文件数量不匹配")
+    if request.form.get("check_panels") == "1":
+        warnings = []
+        for upload, spec, order in zip(files, specs, orders):
+            with document(upload) as doc:
+                for i in ordered_pages(spec, order, len(doc)):
+                    warning = panel_warning(doc[i-1], upload.filename, preview=len(warnings)<12)
+                    if warning:
+                        warnings.append(warning)
+            upload.seek(0)
+        if warnings:
+            return jsonify(warnings=warnings), 409
     generated = {}
     used = set()
     with tempfile.TemporaryDirectory(prefix="board-") as tmp:
@@ -156,7 +233,7 @@ def export():
                         raise ValueError("导出文件重名，请调整分片后缀或分次导出")
                     used.add(name.casefold())
                     pdf = folder / f"{len(used)}.pdf"
-                    write_pdf(doc,subset,pdf)
+                    write_pdf(doc, subset, pdf, for_corel=kind == "PDF")
                     target = pdf.with_suffix("."+kind.lower())
                     if kind=="SVG": svg_convert(pdf,target)
                     if kind=="PLT":

@@ -7,6 +7,17 @@ from html import escape
 from math import dist
 
 
+if __package__:
+    from .reconstructed_seams import SIDE_EASE_RATIO, side_ease
+else:
+    from reconstructed_seams import SIDE_EASE_RATIO, side_ease
+
+
+def side_warning(c, review):
+    return (c["side"] and max(c["gap"], c["svg_gap"]) > review + 1e-9
+            and not c.get("adaptive"))
+
+
 def measure(path):
     points = [tuple(map(float, token[1:].split(","))) for token in path.get("d").split()]
     return sum(map(dist, points, points[1:]))
@@ -15,6 +26,19 @@ def measure(path):
 def span(chain):
     first, last = chain["start"], chain["end"]
     return f"S{first:03}" if first == last else f"S{first:03}–S{last:03}"
+
+
+def adjustment_summary(data):
+    def movement(dx):
+        if round(dx, 2) == 0:
+            return "未移动"
+        return f"向{'左' if dx < 0 else '右'}移动 {abs(dx):.2f} mm"
+
+    right = data.get("right_shift", 0)
+    left = data["inset"] + right
+    if right:
+        return f"自适应调整，顶片左端{movement(left)}，右端{movement(right)}"
+    return f"自适应调整，顶片{movement(left)}"
 
 
 def movement_text(data):
@@ -68,7 +92,15 @@ def summarize(data, seams, output, *, overwrite=True, groups=None):
             c["before"] = c["a"] + inset
             lines.append(f"{c['side']} 红 {c['before']:.2f} → {c['a']:.2f}，"
                          f"绿 {c['b']:.2f}，导出差 {c['svg_gap']:.2f} mm")
-        if c["side"] and max(c["gap"], c["svg_gap"]) > review + 1e-9:
+        c["adaptive"] = bool(
+            "local_plan" in data and c["side"] and not c["crescent"]
+            and c["gap"] > review + 1e-9 and side_ease(c["a"], c["b"])
+            and side_ease(c["svg_a"], c["svg_b"])
+            and c["start_gap"] + c["end_gap"] <= c["opposite"] + review
+        )
+        if c["adaptive"]:
+            lines.append(f"{c['side']}按弧长自适应，保留原尺寸，差值 {c['gap']:.2f} mm")
+        if side_warning(c, review):
             warnings.append(f"{c['side']} {span(c)} 轮廓差 {c['gap']:.2f} mm，"
                             f"导出差 {c['svg_gap']:.2f} mm，超过 {review:g} mm 提醒值")
         if c["svg_gap"] > c["limit"] + 1e-9:
@@ -79,7 +111,7 @@ def summarize(data, seams, output, *, overwrite=True, groups=None):
         lines.append(f"月牙最大轮廓差 {peak['gap']:.2f} / {data['crescent_limit']:g} mm（{span(peak)}）")
     peak = max(pairs, key=lambda p: p["gap"])
     lines.append(f"单对导出最大差 {peak['gap']:.2f} mm（{peak['number']}）")
-    lines.append(f"普通整组允许差为较长边的 {data['percent']:g}%，侧边超过 {review:g} mm 提醒")
+    lines.append(f"普通整组允许差为较长边的 {data['percent']:g}%，侧边超过 {review:g} mm 提醒，已按弧长自适应的本地侧围（差值 ≤ {SIDE_EASE_RATIO:.0%}）除外")
     report = output.with_name(output.stem + "_缝合报告.html")
     if groups is None and output.is_file():
         groups = ET.parse(output).getroot()
@@ -111,7 +143,7 @@ def dialog_summary(data):
         lines.insert(0, "试缝版，裁剪前请核对尺寸")
     sides = [c for c in data["chains"] if c["side"]]
     review = data["side_review"]
-    flagged = [c for c in sides if max(c["gap"], c["svg_gap"]) > review + 1e-9]
+    flagged = [c for c in sides if side_warning(c, review)]
     if flagged:
         gaps = "，".join(f"{c['side']} {max(c['gap'], c['svg_gap']):.2f}" for c in flagged)
         lines.append(f"侧边差值超过 {review:g} mm（{gaps} mm）")
@@ -148,7 +180,7 @@ def render(data, name, seams, groups):
         direction = ("opposite" in c and
                      c["start_gap"] + c["end_gap"] > c["opposite"] + data["side_review"])
         over = c["svg_gap"] > c["limit"] + 1e-9
-        if direction or over or (c["side"] and max(c["gap"], c["svg_gap"]) > data["side_review"] + 1e-9):
+        if direction or over or side_warning(c, data["side_review"]):
             issues.append(dict(start=c["start"], end=c["end"], side=c["side"] or "拼接",
                                a=c["svg_a"], b=c["svg_b"], gap=c["svg_gap"],
                                direction=direction, over=over, limit=c["limit"]))
@@ -157,7 +189,7 @@ def render(data, name, seams, groups):
         n = p["number"]
         c = next(c for c in data["chains"] if c["start"] <= int(n[1:]) <= c["end"])
         flagged = (c["svg_gap"] > c["limit"] + 1e-9 or
-                   (c["side"] and max(c["gap"], c["svg_gap"]) > data["side_review"] + 1e-9))
+                   side_warning(c, data["side_review"]))
         kind = ("review" if flagged else "crescent" if c["crescent"] else
                 "side" if c["side"] else "join")
         pairs.append(dict(id=n, kind=kind, gap=round(p["gap"], 2),

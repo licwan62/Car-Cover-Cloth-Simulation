@@ -16,6 +16,8 @@ INTERNAL = {"004_reconstructed_cloth.py"}
 
 
 def run_script(relative_path):
+    if bpy.app.driver_namespace.get("_cc_cloth_modal_job"):
+        raise RuntimeError("已有车衣任务运行中，请等待完成或按 Esc 停止")
     path = (SCRIPT_DIR / relative_path).resolve()
     if SCRIPT_DIR not in path.parents or path.suffix != ".py":
         raise ValueError("请选择项目脚本目录中的 Python 文件")
@@ -108,6 +110,7 @@ class CC_MT_cloth_settings(ScriptGroup, bpy.types.Menu):
     icon = 'MOD_CLOTH'
     entries = (
         ("003_cloth_setup.py", "设置布料与车顶固定…"),
+        ("bake_selected_covers.py", "烘焙选中车衣（跳过已烘焙）"),
         ("apply_scene_cloth.py", "选中全场景布料并应用最新预设"),
         ("config_driven/003_cloth_setup.py", "应用布料预设 · 配置版"),
     )
@@ -120,6 +123,8 @@ class CC_MT_marks(ScriptGroup, bpy.types.Menu):
         ("100_marks.py", "后视镜、充电口、车门线与车牌…"),
         ("101_reflective_strips.py", "设置反光条…"),
         ("102_hem_buckles.py", "设置下摆卡扣…"),
+        ("103_triangle_marks.py", "设置三角标记…"),
+        ("104_pattern_marks.py", "从缝纫 SVG 读取图纸标记…"),
         ("config_driven/100_mirror_marks.py", "后视镜标记 · 配置版"),
     )
 

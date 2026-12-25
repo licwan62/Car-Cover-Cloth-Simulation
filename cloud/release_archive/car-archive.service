@@ -1,0 +1,22 @@
+[Unit]
+Description=Archive older car website versions to private OSS after publication
+After=network-online.target
+Wants=network-online.target
+ConditionPathIsDirectory=/srv/car-publish/releases
+ConditionPathExists=/etc/car-publish/oss.json
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/car-archive
+ExecStart=/usr/bin/python3.11 -B /opt/car-archive/archive.py --prune
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=6
+TimeoutStartSec=1h
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+

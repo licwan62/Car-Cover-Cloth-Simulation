@@ -8,6 +8,12 @@ from math import ceil, dist
 CRESCENT_TOLERANCE_MM = 10.0
 SIDE_REVIEW_MM = 10.0
 MIN_LENGTH_RATIO = 0.85
+SIDE_EASE_RATIO = 0.01
+
+
+def side_ease(a, b):
+    """A complete flank can distribute small differences by normalized arc length."""
+    return abs(a - b) <= max(a, b) * SIDE_EASE_RATIO + 1e-9
 
 
 def check_seam_lengths(a, b, has_insert):
@@ -77,6 +83,36 @@ def lines(points):
 def side_offsets(sides):
     return [sum(r.length for r in roof) - sum(r.length for r in flank)
             for roof, flank in sides]
+
+
+def fit_rounded_strips(sides, ends, available, pieces):
+    """Split the two outer contours so both flanks need the same center shift."""
+    # Moving an end junction towards the tip shortens that flank by exactly
+    # the length added to the cap seam. The two end lengths must sum to
+    # the cap height remaining beyond the crescent.
+    upper, lower = side_offsets(sides)
+    difference = upper + ends[0].length - lower - ends[1].length
+    for i, length in enumerate(((available + difference) / 2, (available - difference) / 2)):
+        roof, _ = sides[i]
+        end = ends[i]
+        j = next(j for j, run in enumerate(roof) if run.owner == end.owner)
+        segments = pieces[("strip-upper", "strip-lower")[i]]
+        # Only move within the terminal corner, never onto the long taper.
+        corner = len(segments) - 2
+        while corner > 0 and segments[corner - 1][2]:
+            corner -= 1
+        arc = Run(end.owner, flatten(segments[corner:-1]))
+        cut = arc.length - length
+        if length <= 0 or not corner or cut < 0:
+            raise ValueError(f"Cannot fit rounded strip end on {end.owner}: {length:.2f} mm")
+        point = arc.at(cut)
+        k = bisect_right(arc.stations, cut)
+        head = flatten(segments[:corner]) + arc.points[1:k]
+        if head[-1] != point:
+            head.append(point)
+        tail = [point] + arc.points[k:]
+        roof[j] = Run(end.owner, head)
+        ends[i] = Run(end.owner, tail if i == 0 else tail[::-1])
 
 
 def fit_center(sides, center):
@@ -263,8 +299,7 @@ def configure(pieces, add, front, stiff, feedback=None, confirm_trial=None):
 
     center = quad("center")
     caps = {key: quad(key) for key in left + right}
-    # A crescent next to the center spans only its width. The strip ends
-    # join the full-width cap alongside the arc, bypassing the insert.
+    # Separate crescent inserts from the end panels before pairing edges.
     left_insert = not seven and double and caps[left[-1]][0] is None
     right_insert = not seven and caps[right[0]][0] is None
     left_stack = left[:-1] if left_insert else left
@@ -274,7 +309,16 @@ def configure(pieces, add, front, stiff, feedback=None, confirm_trial=None):
     # Trial only: two crescents, one pair of strips and a rectangular
     # outer cap. Never resize the crescent or relax its seam tolerance.
     trial = []
-    if (confirm_trial and not double and right_insert and len(left) == 2
+    rounded = right_insert and any(pieces[key][-2][2] for key in ("strip-upper", "strip-lower"))
+    strip_ends = [edge(k, pieces[k][-2:-1], 1) for k in ("strip-upper", "strip-lower")]
+    # Prefer the center-only join when it fits. A full-width chord instead
+    # takes both strip ends, leaving only the arc to join the outer cap.
+    full_insert = False
+    if right_insert and not rounded:
+        extra = caps[right[0]][3].length - center[1].length
+        full_insert = (extra > CRESCENT_TOLERANCE_MM
+                       and abs(extra - sum(end.length for end in strip_ends)) <= CRESCENT_TOLERANCE_MM)
+    if (confirm_trial and not rounded and not full_insert and not double and right_insert and len(left) == 2
             and caps[left[-1]][0] is None and len(right_stack) <= 2):
         key = right_stack[0]
         rect = pieces[key]
@@ -282,8 +326,7 @@ def configure(pieces, add, front, stiff, feedback=None, confirm_trial=None):
         if same and len(rect) == 4 and all(
                 c is None and abs(a[axis]-b[axis]) < 1e-6
                 for (a,b,c), axis in zip(rect, (1,0,1,0))):
-            target = caps[right[0]][1].length + sum(
-                edge(k, pieces[k][-2:-1], 1).length for k in ("strip-upper", "strip-lower"))
+            target = caps[right[0]][1].length + sum(end.length for end in strip_ends)
             height = caps[key][3].length
             if abs(target-height) > CRESCENT_TOLERANCE_MM:
                 if feedback is not None:
@@ -310,7 +353,6 @@ def configure(pieces, add, front, stiff, feedback=None, confirm_trial=None):
     if not seven:
         hem(left_hem, caps[left[0]][3])
         hem(right_hem, caps[right[-1]][1])
-    strip_ends = []
     left_ends = []
     moving_strips = {}
     for side, side_id, index in [("upper", "LEFT", 0), ("lower", "RIGHT", 2)]:
@@ -318,7 +360,6 @@ def configure(pieces, add, front, stiff, feedback=None, confirm_trial=None):
         curve = pieces[strip]
         exposed = edge(strip, curve[:-2])
         inside = edge(strip, curve[-1:])
-        strip_ends.append(edge(strip, curve[-2:-1], 1))
         border = center[index]
         x = inside.points[0][0]
         y = border.points[0][1]
@@ -397,10 +438,24 @@ def configure(pieces, add, front, stiff, feedback=None, confirm_trial=None):
         sew([left_ends[0], border, left_ends[1]], [caps[left_stack[-1]][1]])
     border = center[1]
     if right_insert:
-        sew([border], [caps[right[0]][3]])
+        chord = caps[right[0]][3]
+        sew([strip_ends[0], border, strip_ends[1]] if full_insert else [border], [chord])
         border = caps[right[0]][1]
     if not seven:
-        sew([strip_ends[0], border, strip_ends[1]], [caps[right_stack[0]][3]])
+        cap = caps[right_stack[0]][3]
+        if full_insert:
+            sew([border], [cap])
+        elif rounded and abs(cap.length - border.length) <= CRESCENT_TOLERANCE_MM:
+            # The crescent alone spans the cap. Both rounded tips continue
+            # along the flanks, with no short or reversed end runs.
+            for (roof, _), end, key in zip(sides, strip_ends, ("strip-upper", "strip-lower")):
+                j = next(j for j, run in enumerate(roof) if run.owner == end.owner)
+                roof[j] = edge(key, pieces[key][:-1])
+            sew([border], [cap])
+        else:
+            if rounded:
+                fit_rounded_strips(sides, strip_ends, cap.length - border.length, pieces)
+            sew([strip_ends[0], border, strip_ends[1]], [cap])
 
     inset = 0.0
     offsets = side_offsets(sides)

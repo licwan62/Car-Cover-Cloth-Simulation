@@ -94,6 +94,9 @@ def freeze(path, graph, scene, cloth, car):
             mesh = bpy.data.meshes.new_from_object(evaluated, preserve_all_data_layers=fabric, depsgraph=graph)
             cleanup.callback(bpy.data.meshes.remove, mesh)
             if fabric:
+                # The frozen mesh has no undeformed coordinates for unit calibration.
+                mm = scene.unit_settings.scale_length * 1000
+                mesh["cc_flat_mm_per_unit"] = FIT["pattern_scale"](obj, mm) or 0.
                 for i, slot in enumerate(obj.material_slots):
                     if slot.link == 'OBJECT' and i < len(mesh.materials):
                         mesh.materials[i] = slot.material

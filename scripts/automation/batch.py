@@ -101,6 +101,8 @@ def plan(cat, model_ids, pattern_ids):
     tasks = []
     for mid in dict.fromkeys(model_ids):
         m = models[mid]
+        if m.get("identity_conflict"):
+            raise ValueError(m["name"] + " 车型与网格冲突，已暂停套车。" + m.get("review_note", ""))
         if not pattern_ids and (
             m["pattern_status"] not in ("automatic", "confirmed")
             or not m.get("pattern_id")
@@ -159,7 +161,7 @@ def execute(job):
                     str(d),
                 ],
             ),
-            ("rendering", [sys.executable, str(HERE / "views.py")]),
+            ("rendering", [sys.executable, str(HERE / "render_fit.py")]),
         ]:
             save(job, state=state)
             rc = subprocess.run(
@@ -190,9 +192,7 @@ def execute(job):
     for file in ["result.blend", "metrics.json", *[v + ".png" for v in VIEWS]]:
         if not (d / file).stat().st_size:
             raise ValueError("输出不完整 " + file)
-    from export301 import render
-
-    job["atlas301"] = render(d)
+    job["atlas301"] = (d / "301.svg").is_file()
     save(job, state="done", metrics=read(d / "metrics.json"))
 
 

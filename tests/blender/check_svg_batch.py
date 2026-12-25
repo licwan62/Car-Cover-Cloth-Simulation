@@ -98,5 +98,20 @@ def check(svg, external, simulate):
     print("PASS batch", svg.name, "external", external, "frames", frames, flush=True)
 
 
+def check_cab_direction():
+    orient = runpy.run_path(str(scripts / "004_reconstructed_cloth.py"))["_cab_axis"]
+    for angle in (0, math.pi, math.pi / 2, .57):
+        rearward = np.array([-math.sin(angle), math.cos(angle)])
+        samples = (np.arange(30) + .5) / 30
+        xy = ((samples - .5) * 5.14)[:, None] * rearward + [18, 10]
+        heights = np.where((samples > .26) & (samples < .50), 1.73, 1.15)
+        points = np.vstack((np.column_stack((xy, heights)), np.column_stack((xy, np.zeros(30)))))
+        for sign in (-1, 1):
+            assert np.allclose(orient(points, sign * rearward), rearward)
+        points[:30, 2] = 1.5
+        assert np.allclose(orient(points, -rearward), -rearward)
+
+
+check_cab_direction()
 check(three, False, "--simulate" in sys.argv)
 check(multi, True, "--simulate" in sys.argv)

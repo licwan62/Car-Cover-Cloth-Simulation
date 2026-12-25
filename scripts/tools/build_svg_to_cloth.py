@@ -1,9 +1,8 @@
 """Refresh embedded dependencies in scripts/blender/000_svg_to_cloth.py.
 
 This is a repository maintenance tool, not a Blender script. Run it with a
-regular Python interpreter whenever 001_remesh.py, 002_sew_from_svg.py, or
-003_cloth_setup.py changes (003_cloth_setup.py carries the shared CC mark
-overlay used for seam marks).
+regular Python interpreter whenever a script in DEPENDENCIES changes.
+003_cloth_setup.py carries the shared CC mark overlay used for seams and artwork.
 """
 
 import base64
@@ -15,7 +14,8 @@ import zlib
 
 BLENDER_SCRIPTS = Path(__file__).resolve().parents[1] / "blender"
 TARGET = BLENDER_SCRIPTS / "000_svg_to_cloth.py"
-DEPENDENCIES = ("001_remesh.py", "002_sew_from_svg.py", "003_cloth_setup.py", "004_reconstructed_cloth.py")
+DEPENDENCIES = ("001_remesh.py", "002_sew_from_svg.py", "003_cloth_setup.py", "004_reconstructed_cloth.py",
+                "104_pattern_marks.py", "200_collision_exterior.py")
 
 
 def encode(filepath):

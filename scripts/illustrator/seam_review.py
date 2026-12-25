@@ -10,6 +10,7 @@ if __package__:
     from .reconstructed_seams import (
         CRESCENT_TOLERANCE_MM,
         SIDE_REVIEW_MM,
+        side_ease,
         MIN_LENGTH_RATIO,
     )
 else:
@@ -18,6 +19,7 @@ else:
     from reconstructed_seams import (
         CRESCENT_TOLERANCE_MM,
         SIDE_REVIEW_MM,
+        side_ease,
         MIN_LENGTH_RATIO,
     )
 
@@ -176,6 +178,14 @@ def review_plan(g, use_saved=True):
     return plan, "按重合边和邻近边匹配"
 
 
+def full_flank(state, pair):
+    roles = {p["source"]: p["role"] for p in state["panels"]}
+    a, b = ({roles[s["source"]] for s in pair[key]} for key in ("a", "b"))
+    if "CENTER" in b:
+        a, b = b, a
+    return "CENTER" in a and b in ({"UPPER"}, {"LOWER"})
+
+
 def review_reason(g, state, pair, partial=False):
     """Apply export limits, plus the stricter review threshold and endpoint check."""
     a, b = pair["a"], pair["b"]
@@ -190,7 +200,8 @@ def review_reason(g, state, pair, partial=False):
     if dist(p, r) + dist(q, s) > dist(p, s) + dist(q, r) + SIDE_REVIEW_MM:
         return "核对方向"
     if abs(x - y) > SIDE_REVIEW_MM + 1e-9:
-        return "核对长度"
+        if partial or has_moon or not full_flank(state, pair) or not side_ease(x, y):
+            return "核对长度"
     if partial and pair not in g.initial["seams"]:
         return "邻近边待核对"
     return ""

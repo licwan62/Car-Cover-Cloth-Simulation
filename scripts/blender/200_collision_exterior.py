@@ -61,7 +61,48 @@ def collision_collection(scene):
     return collection
 
 
-def source_trees(sources):
+def antenna_faces(points, triangles, scale):
+    """Find a single thin mast above the roof, in world Z, without editing the car.
+
+    Work before ray casting so discarded tips cannot reappear in clearance
+    samples. Reject broad roof furniture, paired rails and ambiguous peaks.
+    """
+    xyz = np.asarray(points, dtype=np.float64) * (1000.0 * scale)
+    faces = np.asarray(triangles, dtype=np.int32)
+    referenced = np.zeros(len(xyz), dtype=bool)
+    referenced[faces] = True
+    used = xyz[referenced]
+    span = np.ptp(used, axis=0)
+    if min(span[:2]) < 1000 or span[2] < 850:
+        return None
+    top = used[:, 2].max()
+    tip = used[used[:, 2] >= top - 70, :2]
+    if min(np.ptp(tip, axis=0)) > 32 or max(np.ptp(tip, axis=0)) > 125:
+        return None
+    # The first point outside the narrow mast footprint bounds the roof.
+    center = (tip.max(axis=0) + tip.min(axis=0)) / 2
+    # A sparsely tessellated whip may have only its round cap in the top
+    # slice. In that case allow tilt along the length of the vehicle.
+    narrow = int(np.argmin(span[:2] if max(np.ptp(tip, axis=0)) < 32
+                           else np.ptp(tip, axis=0)))
+    limits = np.full(2, 255.0)
+    limits[narrow] = 42.0
+    outside = np.any(np.abs(used[:, :2] - center) > limits, axis=1)
+    roof = used[outside, 2].max()
+    if not 70 <= top - roof <= 550:
+        return None
+    # Keep bases and other surfaces below the roof. Long thin triangles
+    # spanning from a fender to the tip are removed as a whole.
+    remove = (xyz[:, 2] > roof + 0.01)[faces].any(axis=1)
+    if not remove.any() or remove.all():
+        return None
+    footprint = xyz[faces[remove].ravel(), :2]
+    if np.any(np.abs(footprint - center) > limits + 30):
+        return None
+    return remove
+
+
+def source_trees(sources, *, antenna_stats=None):
     """Evaluate one mesh at a time; no source decimation or normal dependency."""
     trees = []
     low = Vector((math.inf,) * 3)
@@ -80,6 +121,13 @@ def source_trees(sources):
                 raise RuntimeError("Evaluated triangle budget exceeded; disable unnecessary subdivision.")
             points = [evaluated.matrix_world @ v.co for v in mesh.vertices]
             triangles = [tuple(t.vertices) for t in mesh.loop_triangles]
+            remove = antenna_faces(points, triangles, bpy.context.scene.unit_settings.scale_length)
+            if remove is not None:
+                count = int(remove.sum())
+                triangles = [tri for tri, drop in zip(triangles, remove) if not drop]
+                if antenna_stats is not None:
+                    antenna_stats.append(count)
+                log(f"Excluded {count} antenna triangles from {source.name}")
             used = {index for tri in triangles for index in tri}
             for index in used:
                 point = points[index]
@@ -238,6 +286,46 @@ def remove_mirror_pair(grid, cell_mm):
     return removed
 
 
+def fold_mirror_pair(grid, cell_mm):
+    """Compress only the detected mirror profiles towards the wheel arches."""
+    extended = grid.copy()
+    if not remove_mirror_pair(grid, cell_mm):
+        return 0
+
+    # Use the same length/height/width coordinates as the pair detector.
+    length_axis = int(grid.shape[1] > grid.shape[0])
+    body = grid.transpose(length_axis, 2, 1 - length_axis)
+    original = extended.transpose(length_axis, 2, 1 - length_axis)
+    valid = body.any(axis=2)
+    y, z = np.nonzero(valid)
+    along = np.arange(len(body))
+    ends = np.minimum(along - y.min(), y.max() - along) / max(1, np.ptp(y))
+    elevation = (np.arange(body.shape[1]) - z.min()) / max(1, np.ptp(z))
+    axles = (ends >= .10) & (ends <= .34)
+    heights = (elevation >= .12) & (elevation <= .43)
+    region = np.ix_(axles, heights)
+    if not valid[region].any():
+        grid[:] = extended
+        return 0
+
+    for side, opened in ((body, original), (body[:, :, ::-1], original[:, :, ::-1])):
+        door = side.argmax(2)
+        # A wheel or fender is wide across several heights. Discard thin
+        # running boards first, then ignore isolated longitudinal outliers.
+        band = np.where(valid[region], door[region], body.shape[2])
+        insets = np.percentile(band, 35, axis=1, method="nearest")
+        rim = int(np.percentile(insets, 5, method="nearest"))
+        depth = door - opened.argmax(2)
+        # Compress the curved cap and stalk together. Keep a small shoulder
+        # even on slab-sided cars where the door is flush with the arches.
+        shoulder = max(1, round(40 / cell_mm))
+        keep = np.minimum(np.rint(depth * .65).astype(int), np.maximum(shoulder, door - rim))
+        for i, j in zip(*np.nonzero(keep > 0)):
+            span = slice(door[i, j] - keep[i, j], door[i, j])
+            side[i, j, span] = opened[i, j, span]
+    return int(np.count_nonzero(extended != grid))
+
+
 def close_gaps(grid, iterations):
     """Six-neighbour morphological closing; padding prevents wraparound."""
     result = grid.copy()
@@ -362,7 +450,12 @@ def protect_surface(mesh, samples, clearance, voxel):
     mesh.update()
 
 
-def main(ignore_mirrors=False, clearance_mm=SURFACE_CLEARANCE_MM):
+def main(ignore_mirrors=False, clearance_mm=SURFACE_CLEARANCE_MM, *, mirror_mode=None):
+    # Legacy callers can still request folding via ignore_mirrors.
+    if mirror_mode is None:
+        mirror_mode = "FOLD" if ignore_mirrors else "KEEP"
+    if mirror_mode not in {"KEEP", "FOLD", "REMOVE"}:
+        raise ValueError("Invalid mirror mode")
     if bpy.context.mode != "OBJECT":
         raise RuntimeError("Switch to Object Mode and select the original vehicle meshes")
     if (not math.isfinite(VOXEL_SIZE_MM) or VOXEL_SIZE_MM <= 0
@@ -382,13 +475,20 @@ def main(ignore_mirrors=False, clearance_mm=SURFACE_CLEARANCE_MM):
     voxel = VOXEL_SIZE_MM / (1000.0 * scale)
     obj = None
     try:
-        trees, low, high = source_trees(sources)
+        antenna_stats = []
+        trees, low, high = source_trees(sources, antenna_stats=antenna_stats)
         hits = [] if clearance_mm else None
         grid, origin = sample_envelope(trees, low, high, voxel, hits)
         del trees
-        removed = remove_mirror_pair(grid, VOXEL_SIZE_MM) if ignore_mirrors else 0
-        if ignore_mirrors:
-            log(f"Mirror filter removed {removed} cells")
+        removed = 0
+        # Probe a copy only. KEEP must retain every contact cell.
+        open_pair = mirror_mode == "KEEP" and bool(remove_mirror_pair(grid.copy(), VOXEL_SIZE_MM))
+        if mirror_mode == "FOLD":
+            removed = fold_mirror_pair(grid, VOXEL_SIZE_MM)
+        elif mirror_mode == "REMOVE":
+            removed = remove_mirror_pair(grid, VOXEL_SIZE_MM)
+        if mirror_mode != "KEEP":
+            log(f"Mirror mode {mirror_mode}: removed {removed} cells")
         samples = [point for cell, point in (hits or ()) if grid[cell]]
         del hits
         log("Closing small gaps and extracting envelope boundary")
@@ -420,6 +520,7 @@ def main(ignore_mirrors=False, clearance_mm=SURFACE_CLEARANCE_MM):
         retain_exterior_and_validate(obj.data)
         if any(not math.isfinite(c) for v in obj.data.vertices for c in v.co):
             raise RuntimeError("Non-finite output geometry")
+        obj["antenna_faces_removed"] = sum(antenna_stats)
         obj["surface_clearance_mm"] = clearance_mm
         if samples:
             gaps = np.array([gap for _, gap in surface_gaps(obj.data, samples)]) * (1000 * scale)
@@ -442,7 +543,9 @@ def main(ignore_mirrors=False, clearance_mm=SURFACE_CLEARANCE_MM):
         obj["cc_source_vehicle"] = basis
         obj["exterior_method"] = "six_direction_first_hit_envelope"
         obj["voxel_size_mm"] = VOXEL_SIZE_MM
-        obj["ignore_mirrors"] = ignore_mirrors
+        obj["ignore_mirrors"] = mirror_mode != "KEEP"
+        obj["mirror_mode"] = mirror_mode
+        obj["cc_open_mirror_pair"] = open_pair
         obj["mirror_cells_removed"] = removed
         obj.hide_render = True
         obj.display_type = "WIRE"
@@ -476,25 +579,35 @@ class CC_OT_exterior_collision(bpy.types.Operator):
         description="仅向外调整贴近车身的碰撞壳区域。0 关闭修正。实际间距受体素和减面影响",
     )
 
-    ignore_mirrors: bpy.props.BoolProperty(
-        name="自动识别并忽略外后视镜", default=False, options={"SKIP_SAVE"},
-        description="仅过滤新碰撞体两侧成对的局部凸起，保留原车网格。车长方向应平行世界 X 或 Y 轴",
+    mirror_mode: bpy.props.EnumProperty(
+        name="外后视镜", default="KEEP", options={"SKIP_SAVE"},
+        description="仅影响新碰撞体。车长方向应平行世界 X 或 Y 轴",
+        items=(
+            ("KEEP", "保留原状", "按原车轮廓生成碰撞体"),
+            ("FOLD", "模拟折叠", "将成对镜壳收至接近轮拱最宽处，保留局部支撑"),
+            ("REMOVE", "完全去除", "将成对镜壳削平至相邻车门轮廓"),
+        ),
     )
+    # Retain the old bpy.ops.cc.exterior_collision(ignore_mirrors=True) call.
+    ignore_mirrors: bpy.props.BoolProperty(default=False, options={"HIDDEN", "SKIP_SAVE"})
 
     def invoke(self, context, event):
         return context.window_manager.invoke_props_dialog(self, width=350)
 
     def execute(self, context):
+        if self.ignore_mirrors and not self.properties.is_property_set("mirror_mode"):
+            self.mirror_mode = "FOLD"
         try:
-            proxy = main(self.ignore_mirrors, self.clearance_mm)
+            proxy = main(clearance_mm=self.clearance_mm, mirror_mode=self.mirror_mode)
         except Exception as error:
             self.report({"ERROR"}, str(error))
             return {"CANCELLED"}
         outside = proxy.get("surface_outside_samples", 0)
         if outside:
             self.report({"WARNING"}, f"仍有 {outside} 个车身采样点超出碰撞壳，请检查局部细节")
-        if self.ignore_mirrors:
-            self.report({"INFO"}, "已过滤一对疑似外后视镜" if proxy["mirror_cells_removed"]
+        if self.mirror_mode != "KEEP":
+            message = "已模拟外后视镜折叠" if self.mirror_mode == "FOLD" else "已去除一对外后视镜"
+            self.report({"INFO"}, message if proxy["mirror_cells_removed"]
                         else "未能明确识别一对外后视镜，已按原流程生成")
         return {"FINISHED"}
 

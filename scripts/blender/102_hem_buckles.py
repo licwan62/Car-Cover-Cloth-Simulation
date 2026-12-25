@@ -38,7 +38,7 @@ def initial_config(cloth):
     settings = {"front_axis": axis}
     for key, _, position in BUCKLES:
         settings[key] = dict(position, offset_mm=0.0, width_mm=150.0, height_mm=125.0)
-    saved = marks._stored_config(cloth, CONFIG_PROPERTY)
+    saved = marks.mark_last_config(CONFIG_PROPERTY, marks._stored_config(cloth, CONFIG_PROPERTY))
     settings["front_axis"] = saved.get("front_axis", axis)
     for key, _, _ in BUCKLES:
         settings[key].update(saved.get(key, {}))
@@ -174,6 +174,7 @@ class CC_OT_hem_buckles(bpy.types.Operator):
                 self.report({"WARNING"}, f"{cloth.name}：{error}")
         if not done:
             return {"CANCELLED"}
+        marks.mark_remember_config(self, CONFIG_PROPERTY, config)
         marks.mark_show_solid_texture(context)
         self.report({"INFO"}, f"已更新 {done} 件车衣的下摆卡扣")
         return {"FINISHED"}

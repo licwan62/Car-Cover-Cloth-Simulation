@@ -32,7 +32,7 @@ def oxford(obj, cloth):
 def main():
     car = append_car(job["model"])
     proxy = runpy.run_path(str(BLENDER / "200_collision_exterior.py"))["main"](
-        ignore_mirrors=True
+        mirror_mode=job.get("mirror_mode", "KEEP")
     )
     require(proxy["cc_source_vehicle"] == car, "Unexpected collision shell")
     from mathutils import Vector
@@ -76,7 +76,11 @@ def main():
             sources[file] = base64.b85encode(
                 zlib.compress(raw.replace(key, value.encode()))
             )
-    obj = workflow["run_workflow"](Path(job["pattern"]["file"]), vehicle_only=True)
+    obj = workflow["run_workflow"](
+        Path(job["pattern"]["file"]), vehicle_only=True,
+        front_mode="MODEL" if job.get("reverse") else "AUTO",
+        firm_bending_factor=job["pattern"].get("eva_bend"),
+    )
     require(obj.get("cc_vehicle") == proxy, "Wrong vehicle target")
     colliders = [
         o
@@ -112,10 +116,9 @@ def main():
         settings.vertex_group_shear_stiffness = soft.name
         settings.shear_stiffness_max = 125
     if job["pattern"].get("fabrics"):
-        # Use the same staged bend recovery as 003. Only the foam group has
-        # a higher bending limit. Leave the general-purpose workflow untouched.
+        # Keep the seam-to-face falloff generated during the free drape.
         require(
-            cloth.settings.vertex_group_bending == "CC_FABRIC_FIRM",
+            cloth.settings.vertex_group_bending == "CC_FOAM_BEND",
             "EVA bending group missing",
         )
         obj["studio_fabric"] = "EVA + Oxford"
@@ -179,6 +182,7 @@ def main():
         "hem": hems,
         "proxy": proxy.name,
         "pin": cloth.settings.pin_stiffness,
+        "mirror_mode": proxy["mirror_mode"],
         "mirror_cells": proxy["mirror_cells_removed"],
         "sewing": obj["cloth_sewing_status"],
     }

@@ -159,4 +159,9 @@ def add(url, did, year, reverse=False, library=None):
 
 
 if __name__ == "__main__":
+    if __package__:
+        from . import catalog
+    else:
+        import catalog
     print(add(*sys.argv[1:4]))
+    catalog.refresh(blender=batch.blender())

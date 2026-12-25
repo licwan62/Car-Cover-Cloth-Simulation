@@ -215,6 +215,8 @@ def identify(root, contour):
         return None
     center = max(centers, key=lambda s: s[1][2] - s[1][0])
     l, t, r, b = center[1]
+    # Relative SVG commands can accumulate a few ulps at the 0.01 boundary.
+    edge_tol = 0.01 + 1e-9
     rows = {"upper": [], "lower": [], "left": [], "right": []}
     for s in shapes:
         x, y, u, v = s[1]
@@ -224,13 +226,13 @@ def identify(root, contour):
             continue
         if s[3]:
             raise ValueError(f"裁片包含多条闭合轮廓，请在 Illustrator 中检查坐标 ({x:.2f}, {y:.2f}) 附近的复合路径")
-        if u <= l + 0.01:
+        if u <= l + edge_tol:
             row = "left"
-        elif x >= r - 0.01:
+        elif x >= r - edge_tol:
             row = "right"
-        elif v <= t + 0.01:
+        elif v <= t + edge_tol:
             row = "upper"
-        elif y >= b - 0.01:
+        elif y >= b - edge_tol:
             row = "lower"
         else:
             raise ValueError("Ambiguous overlapping panel in reconstructed layout")

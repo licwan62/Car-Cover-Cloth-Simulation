@@ -3,7 +3,7 @@ import zipfile, json
 
 with zipfile.ZipFile(OUT / "fit2.zip", "w", 8) as z:
     for n in [
-        "service.py",
+        "service.py", "cloud_store.py",
         "handoff.py",
         "delta.py",
         "gallery.py",

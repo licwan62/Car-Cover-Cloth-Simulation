@@ -251,6 +251,15 @@ def refresh(blender=None, market="US"):
         registry.attach(catalog, _links())
         vehicle_library.export(catalog, INDEX.parent / "车型库", vehicles)
         _replace(INDEX, catalog)
+        if catalog.get("library") and (
+            (ROOT / "output/parking-single/plan.json").is_file()
+            or (ROOT / "blender/garbage-lite.blend").is_file()
+        ):
+            if __package__:
+                from . import parking_sync
+            else:
+                import parking_sync
+            parking_sync.refresh(ROOT, blender)
         return catalog
 
 

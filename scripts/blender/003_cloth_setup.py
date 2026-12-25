@@ -18,6 +18,8 @@ inside a .blend file is enough to reproduce the preset.
 
 import re
 import heapq
+from array import array
+from contextlib import contextmanager
 import math
 
 import bpy
@@ -25,15 +27,16 @@ from mathutils import Vector
 
 
 # ============================================================
-# EMBEDDED PRESET: CarCover_15F_V35_SoftRoof
+# EMBEDDED PRESET: CarCover_15F_V38_FrontWrap
 # Assumptions:
 # - 1 Blender Unit = 1 metre
 # - Average cloth mesh edge length is approximately 50 mm
 # - Four localized elastic bands, gravity-loaded hems and a temporary roof grip
 # ============================================================
 
-PRESET_NAME = "CarCover_15F_V35_SoftRoof"
+PRESET_NAME = "CarCover_15F_V38_FrontWrap"
 MATERIAL_PRESET_NAME = "Car Cover Structured Oxford (uncalibrated)"
+FOAM_PRESET_NAME = "Car Cover EUV foam + Oxford (uncalibrated)"
 MESH_EDGE_TARGET_MM = 50.0
 SIMULATION_END_OFFSET = 14
 
@@ -43,6 +46,7 @@ SIMULATION_END_OFFSET = 14
 QUALITY_STEPS = 68
 GUIDED_STEPS = 52
 PREVIEW_STEPS = 34
+OPEN_MIRROR_STEPS = 80
 LEVEL_WEIGHT = 0.45
 TIME_SCALE = 50.0 / 15.0
 MASS_PER_VERTEX = 0.25
@@ -56,7 +60,26 @@ COMPRESSION_STIFFNESS = 68.0
 SHEAR_STIFFNESS = 65.0
 BENDING_STIFFNESS = 20.0
 BENDING_STIFFNESS_DURING_SEWING = 12.0
-FIRM_FABRIC_BENDING_FACTOR = 1.35
+# Only the grey panels carry the stiffer laminate. Keep the soft skirt's
+# compression and bend so it can gather independently below the binding.
+FIRM_GROUP = "CC_FABRIC_FIRM"
+FIRM_FABRIC_BENDING_FACTOR = 16.0
+FIRM_TENSION_STIFFNESS = 200.0
+FOAM_BEND_GROUP = "CC_FOAM_BEND"
+FOAM_TENSION_GROUP = "CC_FOAM_TENSION"
+FOAM_EDGE_BAND_MM = 200.0
+FOAM_FACE_BEND_WEIGHT = 0.15
+FOAM_FACE_TENSION = 22.0
+# Cloth uses one particle mass for the entire sewn object. The mass vertex
+# group is for pinning. Keep the Oxford-only preset and fine-grid scaling.
+FOAM_COVER_MASS_FACTOR = 1.2
+# Blender shares bend damping across the object. The Oxford-only value
+# causes short-wave oscillations on the stiff panels at 34 steps.
+FOAM_COVER_BENDING_DAMPING = 0.6
+# Slow the initial drop before the bumper springs engage. Scale with particle
+# mass so the lighter 35 mm studio mesh keeps the baseline air damping.
+FOAM_AIR_DAMPING_PER_KG = 12.0
+FOAM_PREVIEW_AIR_DAMPING_PER_KG = 14.0  # Larger solver steps need more damping.
 BENDING_RECOVERY_START = 2
 BENDING_RECOVERY_END = 5
 BENDING_MODEL = "ANGULAR"
@@ -106,6 +129,10 @@ ROOF_CONTACT_MAX_DROP = 0.35  # initial clearance 0.20 m plus 0.15 m of roof cur
 ROOF_SETTLE_FRAMES = 3
 ROOF_CONTACT_FINAL_STIFFNESS = 0.65
 ROOF_FRONT_PULL_MM = 35.0  # maximum forward travel for a rear-heavy cover
+# For a short centre panel with much more cloth hanging at the rear, feed
+# some of that length forward during placement, before the hem takes load.
+FRONT_WRAP_GRIP_MM = 145.0
+FRONT_WRAP_GRIP_WEIGHT = 0.925
 # Master switch for the temporary PIN_ROOF soft anchor on the TOP panel (on by
 # default in V31). False leaves every roof vertex free: no PIN_ROOF group is
 # created and the Cloth pin group/stiffness driver is cleared.
@@ -301,12 +328,12 @@ def collision_proxy_reason(obj):
     return None
 
 
-def selected_cloth_meshes():
+def selected_cloth_meshes(candidates=None):
     """Return selected cloth candidates while rejecting collision proxies."""
 
     cloth_objects = []
     rejected = []
-    for obj in bpy.context.selected_objects:
+    for obj in (bpy.context.selected_objects if candidates is None else candidates):
         if obj.type != "MESH":
             continue
         reason = collision_proxy_reason(obj)
@@ -401,6 +428,8 @@ def get_or_create_display_subsurf(obj):
 # * ``rect`` (default): the whole box, ``max(|u|, |v|) < 1``;
 # * ``half_ellipse``: straight edge on v = -1, apex on v = 1,
 #   ``v > -1 and u^2 + ((v + 1) / 2)^2 < 1``.
+# * ``triangle``: centroid at (0, 0), corners (0, 1), (+/-1, -1/2).
+#   A positive inner scale cuts out a concentric, similar triangle.
 # mark_rebuild() derives everything else from those attributes, so any script
 # can rebuild without losing the marks written by another:
 # * faces touching a mark's box receive a copy of their base material whose
@@ -415,13 +444,19 @@ MARK_COLORS_PROPERTY = "cc_mark_colors"
 MARK_SHAPES_PROPERTY = "cc_mark_shapes"
 MARK_SHAPE_RECT = "rect"
 MARK_SHAPE_HALF_ELLIPSE = "half_ellipse"
+MARK_SHAPE_TRIANGLE = "triangle"
+MARK_SHAPE_SEMICIRCLE = "semicircle"
+MARK_INNER_SCALE_PREFIX = "cc_mark_inner_scale_"
 # Rounded buckle outline with straight legs extending 2/3 radius to the hem.
 MARK_SHAPE_BUCKLE = "buckle"
 BUCKLE_INNER_RADIUS = 0.84
 BUCKLE_BOTTOM = -2.0 / 3.0
 # Solid-image texels from the centre to the edge of the mark box: a rect needs
 # only 2x2 texels for exact edges, a curve needs more to look smooth.
-MARK_SOLID_HALF_TEXELS = {MARK_SHAPE_RECT: 1, MARK_SHAPE_HALF_ELLIPSE: 16, MARK_SHAPE_BUCKLE: 24}
+MARK_SOLID_HALF_TEXELS = {
+    MARK_SHAPE_RECT: 1, MARK_SHAPE_HALF_ELLIPSE: 16, MARK_SHAPE_BUCKLE: 24,
+    MARK_SHAPE_TRIANGLE: 64, MARK_SHAPE_SEMICIRCLE: 48,
+}
 MARK_OVERLAY_BASE_PROPERTY = "cc_marker_base_material"
 MARK_OVERLAY_KIND_PROPERTY = "cc_marker_kind"
 MARK_SOLID_UV_LAYER = "cc_mark_uv"
@@ -446,10 +481,51 @@ MARK_LEGACY_PROPERTIES = (
 )
 
 
-def mark_write(obj, kind, values, color, shape=MARK_SHAPE_RECT):
+def _mark_settings_file(key):
+    from pathlib import Path
+    directory = bpy.utils.user_resource("CONFIG", path="car_cover_marks")
+    if not directory:
+        raise OSError("找不到 Blender 用户配置目录")
+    return Path(directory) / (key + ".json")
+
+
+def mark_last_config(key, fallback):
+    """Per-tool dialog defaults survive changing the active cloth or .blend."""
+    import json
+    try:
+        saved = json.loads(_mark_settings_file(key).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return fallback
+    if not isinstance(saved, dict) or saved.get("front_axis") not in ("-X", "+X", "-Y", "+Y"):
+        return fallback
+    if any(not isinstance(v, dict) for k, v in saved.items() if k != "front_axis"):
+        return fallback
+    return saved
+
+
+def mark_remember_config(operator, key, config):
+    """Commit settings once, after at least one successful application."""
+    import json
+    import os
+    try:
+        path = _mark_settings_file(key)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temp = path.with_suffix(f".{os.getpid()}.tmp")
+        try:
+            temp.write_text(json.dumps(config, ensure_ascii=False, indent=2), encoding="utf-8")
+            temp.replace(path)
+        finally:
+            temp.unlink(missing_ok=True)
+    except OSError as error:
+        operator.report({"WARNING"}, f"标记已应用，无法保存下次默认值：{error}")
+
+
+def mark_write(obj, kind, values, color, shape=MARK_SHAPE_RECT, *, inner_scale=0.0):
     """Store one mark: flat (u, v) pairs per face corner, RGBA color, shape."""
     if shape not in MARK_SOLID_HALF_TEXELS:
         raise ValueError(f"未知标记形状：{shape}")
+    if not 0.0 <= inner_scale < 1.0:
+        raise ValueError("标记内外边长比必须大于等于 0 且小于 1。")
     mesh = obj.data
     name = MARK_ATTRIBUTE_PREFIX + kind
     attribute = mesh.attributes.get(name)
@@ -467,9 +543,17 @@ def mark_write(obj, kind, values, color, shape=MARK_SHAPE_RECT):
     shapes = _mark_shapes(obj)
     shapes[kind] = shape
     obj[MARK_SHAPES_PROPERTY] = shapes
+    key = MARK_INNER_SCALE_PREFIX + kind
+    if inner_scale:
+        obj[key] = float(inner_scale)
+    elif key in obj:
+        del obj[key]
 
 
 def mark_remove(obj, kind):
+    key = MARK_INNER_SCALE_PREFIX + kind
+    if key in obj:
+        del obj[key]
     attribute = obj.data.attributes.get(MARK_ATTRIBUTE_PREFIX + kind)
     if attribute is not None:
         obj.data.attributes.remove(attribute)
@@ -488,12 +572,18 @@ def mark_touches(values, loop_indices):
     return min(us) <= 1.0 and max(us) >= -1.0 and min(vs) <= 1.0 and max(vs) >= -1.0
 
 
-def mark_inside(u, v, shape):
+def mark_inside(u, v, shape, inner_scale=0.0):
     """Python twin of the shader test for one normalized point."""
+    if shape == MARK_SHAPE_SEMICIRCLE:
+        r2 = u*u + v*v
+        return v >= 0 and r2 < 1 and (r2 > inner_scale**2 or v < (1-inner_scale)*0.5)
     if shape == MARK_SHAPE_HALF_ELLIPSE:
         return v > -1.0 and u * u + ((v + 1.0) * 0.5) ** 2 < 1.0
     if shape == MARK_SHAPE_BUCKLE:
         return v >= BUCKLE_BOTTOM and BUCKLE_INNER_RADIUS ** 2 < u*u + max(v, 0.0)**2 < 1.0
+    if shape == MARK_SHAPE_TRIANGLE:
+        extent = max(1.5 * abs(u) + v, -2.0 * v)
+        return inner_scale <= extent < 1.0
     return max(abs(u), abs(v)) < 1.0
 
 
@@ -535,6 +625,7 @@ def mark_rebuild(obj):
     solid_uv = [0.0] * (len(mesh.loops) * 2)
     overlays = {}
     marked = {}
+    deco_faces = {}
     for polygon in mesh.polygons:
         loop_indices = polygon.loop_indices
         # A face touching several marks shows the first one in Solid view;
@@ -558,7 +649,13 @@ def mark_rebuild(obj):
                 obj, _mark_overlay_material(obj, base, kinds, shapes, kind)
             )
         polygon.material_index = overlays[key]
+        if kind.startswith("deco_") and "seam" in coordinates:
+            deco_faces.setdefault((overlays[key], kind), []).append(list(loop_indices))
         marked[polygon.index] = kind
+
+    for (slot, kind), faces in deco_faces.items():
+        if any(mark_touches(coordinates["seam"], face) for face in faces):
+            _mark_deco_preview(mesh.materials[slot], faces, solid_uv, coordinates["seam"], kinds["seam"])
 
     layer = mesh.uv_layers.get(MARK_SOLID_UV_LAYER) or mesh.uv_layers.new(
         name=MARK_SOLID_UV_LAYER
@@ -656,7 +753,12 @@ def _mark_shape(shapes, kind):
 
 def _mark_kinds(obj):
     kinds = {}
-    for kind, color in sorted(_mark_colors(obj).items()):
+    # Solid uses the first touching layer. Artwork sits above seams.
+    def priority(pair):
+        kind = pair[0]
+        return (not kind.startswith("deco_"), kind == "seam", kind)
+
+    for kind, color in sorted(_mark_colors(obj).items(), key=priority):
         attribute = obj.data.attributes.get(MARK_ATTRIBUTE_PREFIX + kind)
         if (
             attribute is not None
@@ -711,7 +813,7 @@ def _mark_math(nodes, links, operation, inputs, location):
     return node.outputs[0]
 
 
-def _mark_mask_factor(nodes, links, attribute_name, shape, x, y):
+def _mark_mask_factor(nodes, links, attribute_name, shape, x, y, inner_scale=0.0):
     """Return a socket that is 1 inside the normalized mark shape, else 0."""
     attribute = nodes.new("ShaderNodeAttribute")
     attribute.attribute_type = "GEOMETRY"
@@ -729,7 +831,7 @@ def _mark_mask_factor(nodes, links, attribute_name, shape, x, y):
         within = _mark_math(nodes, links, "LESS_THAN", (radius, 1.0), (x + 720, y))
         above = _mark_math(nodes, links, "GREATER_THAN", (v, -1.0), (x + 720, y - 160))
         return _mark_math(nodes, links, "MULTIPLY", (within, above), (x + 900, y))
-    if shape == MARK_SHAPE_BUCKLE:
+    if shape in {MARK_SHAPE_BUCKLE, MARK_SHAPE_SEMICIRCLE}:
         def math_node(op, a, b, dx, dy=0):
             return _mark_math(nodes, links, op, (a, b), (x + dx, y - dy))
 
@@ -738,19 +840,39 @@ def _mark_mask_factor(nodes, links, attribute_name, shape, x, y):
         vv = math_node("MULTIPLY", rise, rise, 540, 160)
         squared = math_node("ADD", uu, vv, 540)
         outer = math_node("LESS_THAN", squared, 1.0, 720)
-        inner = math_node("GREATER_THAN", squared, BUCKLE_INNER_RADIUS ** 2, 720, 160)
-        above = math_node("GREATER_THAN", v, BUCKLE_BOTTOM, 720, 320)
+        arc = shape == MARK_SHAPE_SEMICIRCLE
+        inner = math_node("GREATER_THAN", squared, (inner_scale if arc else BUCKLE_INNER_RADIUS) ** 2, 720, 160)
+        above = math_node("GREATER_THAN", v, 0.0 if arc else BUCKLE_BOTTOM, 720, 320)
+        if arc:
+            baseline = math_node("LESS_THAN", v, (1-inner_scale)*0.5, 720, 480)
+            inner = math_node("MAXIMUM", inner, baseline, 900, 160)
         ring = math_node("MULTIPLY", outer, inner, 900)
         return math_node("MULTIPLY", ring, above, 1080)
     absolute_u = _mark_math(nodes, links, "ABSOLUTE", (u,), (x + 360, y))
+    if shape == MARK_SHAPE_TRIANGLE:
+        slope = _mark_math(nodes, links, "MULTIPLY_ADD", (absolute_u, 1.5, v), (x + 540, y))
+        bottom = _mark_math(nodes, links, "MULTIPLY", (v, -2.0), (x + 540, y - 160))
+        extent = _mark_math(nodes, links, "MAXIMUM", (slope, bottom), (x + 720, y))
+        outer = _mark_math(nodes, links, "LESS_THAN", (extent, 1.0), (x + 900, y))
+        if not inner_scale:
+            return outer
+        hole = _mark_math(nodes, links, "LESS_THAN", (extent, inner_scale), (x + 900, y - 160))
+        return _mark_math(nodes, links, "SUBTRACT", (outer, hole), (x + 1080, y))
     absolute_v = _mark_math(nodes, links, "ABSOLUTE", (v,), (x + 360, y - 160))
     largest = _mark_math(nodes, links, "MAXIMUM", (absolute_u, absolute_v), (x + 540, y))
     return _mark_math(nodes, links, "LESS_THAN", (largest, 1.0), (x + 720, y))
 
 
-def _mark_solid_image(name, base_color, mark_color, shape):
+def _mark_solid_size(shape):
+    # Leave room around the small triangle for UVs on coarse cloth faces.
+    if shape == MARK_SHAPE_SEMICIRCLE:
+        return 512
+    return 256 if shape == MARK_SHAPE_TRIANGLE else MARK_SOLID_TEXTURE_SIZE
+
+
+def _mark_solid_image(name, base_color, mark_color, shape, inner_scale=0.0):
     """Image whose centre texels draw the mark shape, sampled with Closest."""
-    size = MARK_SOLID_TEXTURE_SIZE
+    size = _mark_solid_size(shape)
     half = MARK_SOLID_HALF_TEXELS[shape]
     centre = size // 2
     # Always start fresh: re-packing an already packed image after editing its
@@ -763,7 +885,7 @@ def _mark_solid_image(name, base_color, mark_color, shape):
     mark = [float(mark_color[0]), float(mark_color[1]), float(mark_color[2]), 1.0]
     for y in range(centre - half, centre + half):
         for x in range(centre - half, centre + half):
-            if mark_inside((x + 0.5 - centre) / half, (y + 0.5 - centre) / half, shape):
+            if mark_inside((x + 0.5 - centre) / half, (y + 0.5 - centre) / half, shape, inner_scale):
                 start = (y * size + x) * 4
                 pixels[start:start + 4] = mark
     image.pixels.foreach_set(pixels)
@@ -773,8 +895,51 @@ def _mark_solid_image(name, base_color, mark_color, shape):
 
 def _mark_solid_uv(u, v, shape):
     # Maps |u|, |v| <= 1 exactly onto the centre texels of the Solid image.
-    scale = MARK_SOLID_HALF_TEXELS[shape] / float(MARK_SOLID_TEXTURE_SIZE)
+    scale = MARK_SOLID_HALF_TEXELS[shape] / _mark_solid_size(shape)
     return 0.5 + u * scale, 0.5 + v * scale
+
+
+def _mark_deco_preview(material, faces, solid_uv, seam_uv, seam_color):
+    """Solid can only sample one image. Composite the seam behind the
+    artwork in a separate tile per face, including inside hollow shapes."""
+    import numpy as np
+
+    node = material.node_tree.nodes.active
+    image = node.image
+    size = image.size[0]
+    pixels = np.empty(size*size*4, dtype=np.float32)
+    image.pixels.foreach_get(pixels)
+    pixels = pixels.reshape(size, size, 4)
+    background = pixels[0, 0]
+    tile, pad = 96, 3
+    count = int(np.ceil(len(faces)**.5))
+    atlas = np.empty((count*tile, count*tile, 4), dtype=np.float32)
+    atlas[:] = background
+    coords = np.asarray(solid_uv).reshape(-1, 2)
+    seam = np.asarray(seam_uv).reshape(-1, 2)
+    grid = np.arange(tile)+.5
+    for n, loops in enumerate(faces):
+        uv = coords[loops]
+        scale = (tile-2*pad)/max(1e-8, np.ptp(uv, axis=0).max())
+        origin = uv.min(axis=0)-pad/scale
+        local = (uv-origin)*scale
+        x, y = n % count * tile, n // count * tile
+        # The seam U coordinate is the linearly interpolated distance to
+        # the seam, in band widths. Each triangle has its own affine map.
+        u, v, offset = np.linalg.lstsq(np.column_stack((local, np.ones(len(loops)))),
+                                       seam[loops, 0], rcond=None)[0]
+        band = abs(grid[None, :]*u + grid[:, None]*v + offset) < 1
+        sample = np.clip(((origin[:, None]+grid/scale)*size).astype(int), 0, size-1)
+        rgba = pixels[sample[1, :, None], sample[0, None, :]]
+        rgba[band & np.all(rgba == background, axis=2)] = seam_color
+        atlas[y:y+tile, x:x+tile] = rgba
+        for loop, xy in zip(loops, (local+[x, y])/(count*tile)):
+            solid_uv[loop*2:loop*2+2] = xy
+    name = image.name
+    bpy.data.images.remove(image)
+    node.image = bpy.data.images.new(name, count*tile, count*tile, alpha=False, float_buffer=True)
+    node.image.pixels.foreach_set(atlas.ravel())
+    node.image.pack()
 
 
 def _mark_overlay_material(obj, base, kinds, shapes, kind):
@@ -810,11 +975,12 @@ def _mark_overlay_material(obj, base, kinds, shapes, kind):
         current = rgb.outputs[0]
 
     x = principled.location.x - 1600
-    for row, (mask_kind, mask_color) in enumerate(kinds.items()):
+    # The last shader mix is on top, the opposite of Solid's first hit.
+    for row, (mask_kind, mask_color) in enumerate(reversed(kinds.items())):
         y = principled.location.y + 200 - row * 400
         factor = _mark_mask_factor(
             nodes, links, MARK_ATTRIBUTE_PREFIX + mask_kind,
-            _mark_shape(shapes, mask_kind), x, y,
+            _mark_shape(shapes, mask_kind), x, y, obj.get(MARK_INNER_SCALE_PREFIX + mask_kind, 0.0),
         )
         mix = nodes.new("ShaderNodeMix")
         mix.data_type = "RGBA"
@@ -834,7 +1000,10 @@ def _mark_overlay_material(obj, base, kinds, shapes, kind):
     # Solid-view preview only: left unlinked so EEVEE/Cycles ignore it.
     preview = nodes.new("ShaderNodeTexImage")
     preview.name = preview.label = "CC Solid View Mark"
-    preview.image = _mark_solid_image(name, solid_base, kinds[kind], _mark_shape(shapes, kind))
+    preview.image = _mark_solid_image(
+        name, solid_base, kinds[kind], _mark_shape(shapes, kind),
+        obj.get(MARK_INNER_SCALE_PREFIX + kind, 0.0),
+    )
     preview.interpolation = "Closest"
     preview.extension = "EXTEND"
     preview.location = (principled.location.x - 700, principled.location.y + 700)
@@ -1627,15 +1796,16 @@ def configure_bending_stiffness_driver(obj, modifier):
         f"{recovery_end - recovery_start:g}))"
     )
     obj["cloth_bending_during_sewing"] = BENDING_STIFFNESS_DURING_SEWING
-    if obj.vertex_groups.get("CC_FABRIC_FIRM") is not None:
-        settings.vertex_group_bending = "CC_FABRIC_FIRM"
+    for old_frame in obj.get("cloth_firm_bend_frames", []):
+        settings.keyframe_delete("bending_stiffness_max", frame=old_frame)
+    firm_status = ""
+    if obj.vertex_groups.get(FOAM_BEND_GROUP) is not None:
+        settings.vertex_group_bending = FOAM_BEND_GROUP
         settings.driver_remove("bending_stiffness_max")
         settings.bending_stiffness_max = BENDING_STIFFNESS_DURING_SEWING * FIRM_FABRIC_BENDING_FACTOR
         # The two bending-limit RNA setters touch shared state. Evaluate the
         # upper limit via the action before the base driver, rather than racing
         # two drivers on the same modifier or making it depend on itself.
-        for old_frame in obj.get("cloth_firm_bend_frames", []):
-            settings.keyframe_delete("bending_stiffness_max", frame=old_frame)
         frames = list(range(int(recovery_start), int(recovery_end) + 1))
         for frame in frames:
             t = (frame - recovery_start) / (recovery_end - recovery_start)
@@ -1643,11 +1813,17 @@ def configure_bending_stiffness_driver(obj, modifier):
             settings.bending_stiffness_max = FIRM_FABRIC_BENDING_FACTOR * base
             settings.keyframe_insert("bending_stiffness_max", frame=frame)
         obj["cloth_firm_bend_frames"] = frames
+        obj["cloth_firm_bending_final"] = BENDING_STIFFNESS * FIRM_FABRIC_BENDING_FACTOR
+        firm_status = f", foam {obj['cloth_firm_bending_final']:g}"
+    elif "cloth_firm_bend_frames" in obj:
+        del obj["cloth_firm_bend_frames"]
+        if "cloth_firm_bending_final" in obj:
+            del obj["cloth_firm_bending_final"]
     obj["cloth_bending_final"] = BENDING_STIFFNESS
     return (
         f"{BENDING_STIFFNESS_DURING_SEWING:g} through frame "
         f"{recovery_start:g} -> {BENDING_STIFFNESS:g} by "
-        f"frame {recovery_end:g}"
+        f"frame {recovery_end:g}{firm_status}"
     )
 
 
@@ -1716,9 +1892,26 @@ def semantic_top_group_names(obj):
     return names
 
 
-def vertex_indices_in_groups(obj, group_names):
+def group_members(obj, names, threshold=0.001):
+    """Read several vertex groups in one pass. Keep mesh order for float sums."""
+    result = {name: set() for name in names}
+    by_id = {g.index: result[g.name] for g in obj.vertex_groups if g.name in result}
+    for vertex in obj.data.vertices:
+        for entry in vertex.groups:
+            group = by_id.get(entry.group)
+            if group is not None and entry.weight > threshold:
+                group.add(vertex.index)
+    return result
+
+
+def vertex_indices_in_groups(obj, group_names, members=None):
     """Return vertices with a non-zero weight in any named group."""
 
+    if members is not None:
+        if len(group_names) == 1:
+            return members.get(group_names[0], set())
+        # Match the insertion order of the original mesh traversal.
+        return set(sorted(i for name in group_names for i in members.get(name, ())))
     group_indices = {
         obj.vertex_groups[name].index
         for name in group_names
@@ -1734,19 +1927,26 @@ def vertex_indices_in_groups(obj, group_names):
     }
 
 
-def panel_component_from_seeds(obj, seed_indices):
-    """Find the face-connected panel containing the most semantic TOP seeds."""
-
-    adjacency = [[] for _vertex in obj.data.vertices]
-    for edge in obj.data.edges:
-        # Loose edges are sewing springs. They must not merge separate pattern
-        # panels while we identify the physical TOP panel.
-        if getattr(edge, "is_loose", False):
+def panel_adjacency(obj):
+    """Surface paths never cross loose sewing springs between paper panels."""
+    mesh = obj.data
+    adjacency = [[] for _ in range(len(mesh.vertices))]
+    pairs = array("i", [0]) * (2 * len(mesh.edges))
+    loose = bytearray(len(mesh.edges))
+    mesh.edges.foreach_get("vertices", pairs)
+    mesh.edges.foreach_get("is_loose", loose)
+    for i, skip in enumerate(loose):
+        if skip:
             continue
-        index_a, index_b = edge.vertices
+        index_a, index_b = pairs[2*i], pairs[2*i+1]
         adjacency[index_a].append(index_b)
         adjacency[index_b].append(index_a)
+    return adjacency
 
+
+def panel_component_from_seeds(obj, seed_indices):
+    """Find the face-connected panel containing the most semantic TOP seeds."""
+    adjacency = panel_adjacency(obj)
     remaining = set(range(len(obj.data.vertices)))
     best_component = set()
     best_seed_count = 0
@@ -1768,14 +1968,14 @@ def panel_component_from_seeds(obj, seed_indices):
     return best_component
 
 
-def ensure_roof_pin_group(obj):
+def ensure_roof_pin_group(obj, members=None):
     """Return or create a small center anchor on the semantic TOP panel."""
 
     group = obj.vertex_groups.get(PIN_GROUP_NAME)
     if not ENABLE_ROOF_PIN_DURING_SIMULATION:
         return group, [], "disabled (ENABLE_ROOF_PIN_DURING_SIMULATION=False)"
     existing = (
-        vertex_indices_in_groups(obj, (PIN_GROUP_NAME,))
+        vertex_indices_in_groups(obj, (PIN_GROUP_NAME,), members)
         if group is not None
         else set()
     )
@@ -1786,7 +1986,7 @@ def ensure_roof_pin_group(obj):
         return group, [], "missing; auto-create disabled"
 
     top_groups = ["PANEL_CENTER"] if obj.vertex_groups.get("PANEL_CENTER") else semantic_top_group_names(obj)
-    top_seeds = vertex_indices_in_groups(obj, top_groups)
+    top_seeds = vertex_indices_in_groups(obj, top_groups, members)
     if not top_seeds:
         return group, [], "missing semantic TOP groups"
     # The reconstructed builder assigns every vertex of the center panel.
@@ -1805,7 +2005,7 @@ def ensure_roof_pin_group(obj):
     count = min(max(1, AUTO_ROOF_PIN_VERTEX_COUNT), len(component))
     # Two small contact patches resist fore/aft creep as the heavy ends drape.
     # Derive the length axis from semantic hems so rotated vehicles work too.
-    ends = [vertex_indices_in_groups(obj, [name]) for name in PERIMETER_GROUPS[:2]]
+    ends = [vertex_indices_in_groups(obj, [name], members) for name in PERIMETER_GROUPS[:2]]
     centers = [sum((obj.data.vertices[i].co for i in ids), Vector()) / len(ids)
                for ids in ends if ids]
     axis = (centers[0] - centers[1]).normalized() if len(centers) == 2 else Vector()
@@ -1829,35 +2029,71 @@ def ensure_roof_pin_group(obj):
     )
 
 
-def roof_front_pull(obj):
-    """Scale forward grip travel by the excess cloth mass at the rear."""
+def needs_front_wrap(obj, axis, end_height_difference, members=None):
+    """Check the folded cut and the car in the same longitudinal direction."""
+    if not (ENABLE_HEM_LEVEL_FEEDBACK and obj.get("cc_hem_pull", True)
+            and obj.vertex_groups.get(FIRM_GROUP) and use_reinforced_seams(obj)):
+        return False
+    # Correct at most half the difference between the hanging ends. Leave
+    # ordinary fits alone if the centre already has room for both tucks.
+    if end_height_difference < 2 * FRONT_WRAP_GRIP_MM / 1000:
+        return False
+    center = vertex_indices_in_groups(obj, ["PANEL_CENTER"], members)
+    car = placement_vehicle(obj).evaluated_get(bpy.context.evaluated_depsgraph_get())
+    if not center or car.type != "MESH" or not car.data.vertices:
+        return False
+
+    def span(mesh, vertices):
+        local_axis = mesh.matrix_world.to_3x3().transposed() @ axis
+        along = [v.co.dot(local_axis) for v in vertices]
+        return max(along) - min(along)
+
+    available = span(obj, (obj.data.vertices[i] for i in center))
+    extra = available - span(car, car.data.vertices)
+    return 0 <= extra < 2 * HEM_TUCK_MM / 1000
+
+
+def roof_front_pull(obj, members=None):
+    """Return the placement offset and whether it needs a longer bumper stroke."""
     if not obj.vertex_groups.get("PANEL_CENTER"):
-        return Vector()
-    ends = [vertex_indices_in_groups(obj, [name]) for name in PERIMETER_GROUPS[:2]]
+        return Vector(), False
+    ends = [vertex_indices_in_groups(obj, [name], members) for name in PERIMETER_GROUPS[:2]]
     if not all(ends):
-        return Vector()
+        return Vector(), False
     front, rear = [sum((obj.data.vertices[i].co for i in ids), Vector()) / len(ids)
                    for ids in ends]
     axis = obj.matrix_world.to_3x3() @ (front - rear)
+    height_difference = axis.z
     axis.z = 0
     axis.normalize()
+    if axis.length and needs_front_wrap(obj, axis, height_difference, members):
+        # Reuse the placement axis. Uneven spacing of the hem stitches can
+        # bias their centroids sideways. The labels still determine the sign.
+        car = placement_vehicle(obj)
+        if "cc_axis_local" in car:
+            forward = car.matrix_world.to_3x3() @ Vector(car["cc_axis_local"])
+            forward.z = 0
+            forward.normalize()
+            if abs(axis.dot(forward)) > 0.99:
+                axis = forward if axis.dot(forward) > 0 else -forward
+        return axis * (FRONT_WRAP_GRIP_MM / 1000), True
     # Cloth mass is per vertex. Count each end stack including its ballast,
     # using the hem labels to support either SVG orientation.
     counts = [0, 0]
     for prefix in ("PANEL_LEFTEND", "PANEL_RIGHTEND"):
         groups = [g.name for g in obj.vertex_groups if g.name.startswith(prefix)]
-        ids = vertex_indices_in_groups(obj, groups)
+        ids = vertex_indices_in_groups(obj, groups, members)
         for index, hem in enumerate(ends):
             if ids & hem:
                 counts[index] = len(ids)
     if not all(counts):
-        return Vector()
+        return Vector(), False
     excess = (counts[1] - counts[0]) / sum(counts)
     # Saturate at a 25% imbalance. Never add rearward drag.
-    return axis * (ROOF_FRONT_PULL_MM / 1000 * min(1.0, max(0.0, excess / 0.25)))
+    return axis * (ROOF_FRONT_PULL_MM / 1000 * min(1.0, max(0.0, excess / 0.25))), False
 
 
-def guide_color_seams(obj, body, key, pull, drop):
+def guide_color_seams(obj, body, key, pull, drop, members=None):
     """Use paired soft goals along the color seam, tapering at both ends."""
     if not obj.get("cc_level", True) or not obj.vertex_groups.get("PANEL_CENTER"):
         return
@@ -1870,7 +2106,7 @@ def guide_color_seams(obj, body, key, pull, drop):
                  and obj.vertex_groups.get(g.name.split("_")[0] + "_" + side + "GREY")]
         for name in names:
             grey = name.split("_")[0] + "_" + side + "GREY"
-            rows = [vertex_indices_in_groups(obj, [n]) for n in (name, grey)]
+            rows = [vertex_indices_in_groups(obj, [n], members) for n in (name, grey)]
             centers = [sum((world @ obj.data.vertices[i].co for i in ids), Vector()) / len(ids)
                        for ids in rows if ids]
             if len(centers) != 2:
@@ -1906,10 +2142,11 @@ def guide_color_seams(obj, body, key, pull, drop):
                 pins.add([i], LEVEL_WEIGHT * weight, "REPLACE")
 
 
-def roof_contact_goal(obj, pin_indices):
+def roof_contact_goal(obj, pin_indices, members=None):
     """Return only automatic grip vertices that can settle onto the actual roof."""
     key_name = "CC_ROOF_CONTACT"
     obj["cloth_roof_front_pull_mm"] = 0.0
+    obj["cloth_front_wrap"] = False
     keys = obj.data.shape_keys
     key = keys.key_blocks.get(key_name) if keys else None
     if key and obj.get("cloth_roof_contact_owned"):
@@ -1924,7 +2161,7 @@ def roof_contact_goal(obj, pin_indices):
     colliders = [target] if target else resolve_collision_scope()[1]
     # Guide the roof grip toward the semantic front as the cover descends.
     # Sample the roof at the destination, including on rotated vehicles.
-    pull = roof_front_pull(obj) if target else Vector()
+    pull, front_wrap = roof_front_pull(obj, members) if target else (Vector(), False)
     down = Vector((0, 0, -1))
     # If shifting misses the cab, retry vertically. On a short cab keep only
     # the hits: the other patch can be directly over an open pickup bed.
@@ -1941,8 +2178,10 @@ def roof_contact_goal(obj, pin_indices):
                     drop = start.z - (body.matrix_world @ local).z
                     if 0 <= drop <= ROOF_CONTACT_MAX_DROP:
                         contacts[i] = min(contacts.get(i, drop), drop)
-        if len(contacts) == len(pin_indices):
+        wrapping = front_wrap and offset.length > 0
+        if len(contacts) == len(pin_indices) or (wrapping and 2 * len(contacts) >= len(pin_indices)):
             pull = offset
+            obj["cloth_front_wrap"] = wrapping
             break
     else:
         pull = Vector()
@@ -1957,7 +2196,7 @@ def roof_contact_goal(obj, pin_indices):
     for i, drop in contacts.items():
         key.data[i].co += local_pull + local_down * max(0.0, drop - OBJECT_COLLISION_DISTANCE_MM / 1000.0)
     if target:
-        guide_color_seams(obj, target.evaluated_get(graph), key, pull, sum(contacts.values()) / len(contacts))
+        guide_color_seams(obj, target.evaluated_get(graph), key, pull, sum(contacts.values()) / len(contacts), members)
     start = bpy.context.scene.frame_start
     key.driver_add("value").driver.expression = f"max(0,min(1,(frame-{start})/{ROOF_SETTLE_FRAMES}))"
     obj["cloth_roof_contact_owned"] = True
@@ -1965,11 +2204,11 @@ def roof_contact_goal(obj, pin_indices):
     return sorted(contacts)
 
 
-def configure_roof_pin_driver(obj, modifier, pin_group, pin_indices):
+def configure_roof_pin_driver(obj, modifier, pin_group, pin_indices, members=None):
     """Retain a soft grip only when its goals lie on a measured roof surface."""
 
     settings = modifier.settings
-    contacts = roof_contact_goal(obj, pin_indices)
+    contacts = roof_contact_goal(obj, pin_indices, members)
     contact = bool(contacts)
     obj["cloth_roof_surface_contact"] = contact
     obj["cloth_roof_contact_count"] = len(contacts)
@@ -1994,7 +2233,8 @@ def configure_roof_pin_driver(obj, modifier, pin_group, pin_indices):
     if release_end <= hold_end:
         raise RuntimeError("ROOF_PIN_RELEASE_END must be after ROOF_PIN_HOLD_END")
 
-    pin_group.add(pin_indices, ROOF_CONTACT_WEIGHT if contact else PIN_VERTEX_WEIGHT, "REPLACE")
+    grip = FRONT_WRAP_GRIP_WEIGHT if obj["cloth_front_wrap"] else ROOF_CONTACT_WEIGHT
+    pin_group.add(pin_indices, grip if contact else PIN_VERTEX_WEIGHT, "REPLACE")
     settings.vertex_group_mass = pin_group.name
     settings.pin_stiffness = PIN_STIFFNESS
     driver = settings.driver_add("pin_stiffness").driver
@@ -2335,20 +2575,22 @@ def rebuild_rear_drag_pin_groups(obj, source_weights, roof_weights):
     return pin_group, drag_group
 
 
-def get_or_create_rear_drag_weight_modifier(obj, cloth_modifier):
+def get_or_create_rear_drag_weight_modifier(obj, cloth_modifier,
+                                            name=REAR_DRAG_MIX_MODIFIER_NAME,
+                                            group=REAR_DRAG_WEIGHT_GROUP_NAME):
     """Create a VGroup mixer and place it immediately before Cloth."""
 
-    modifier = obj.modifiers.get(REAR_DRAG_MIX_MODIFIER_NAME)
+    modifier = obj.modifiers.get(name)
     if modifier is not None and modifier.type != "VERTEX_WEIGHT_MIX":
         modifier = None
     if modifier is None:
         modifier = obj.modifiers.new(
-            name=REAR_DRAG_MIX_MODIFIER_NAME,
+            name=name,
             type="VERTEX_WEIGHT_MIX",
         )
 
     modifier.vertex_group_a = REAR_DRAG_PIN_GROUP_NAME
-    modifier.vertex_group_b = REAR_DRAG_WEIGHT_GROUP_NAME
+    modifier.vertex_group_b = group
     modifier.mix_mode = "ADD"
     modifier.mix_set = "OR"
     modifier.normalize = False
@@ -2693,7 +2935,11 @@ def configure_rear_drag(obj, modifier):
     )
 
 
-def _capture_cloth_frames(requests, *, trajectory=False):
+def _capture_cloth_frames(requests, *, trajectory=False, progress=None):
+    return _finish_steps(_capture_steps(requests, trajectory=trajectory, progress=progress))
+
+
+def _capture_steps(requests, *, trajectory=False, progress=None):
     """Advance the scene once for all covers, reading each before Weld/Subsurf."""
     scene = bpy.context.scene
     start_frame = scene.frame_start
@@ -2709,6 +2955,11 @@ def _capture_cloth_frames(requests, *, trajectory=False):
                 modifier.show_viewport = False
         end_frame = max(sample for _, _, sample in requests.values())
         for current_frame in range(start_frame, end_frame + 1):
+            if progress:
+                n = end_frame - start_frame + 1
+                progress(20 + 70 * (current_frame - start_frame) / n,
+                         f"下摆预模拟 · {len(requests)} 件 · 第 {current_frame} 帧 / 末帧 {end_frame}")
+            yield
             scene.frame_set(current_frame)
             depsgraph = bpy.context.evaluated_depsgraph_get()
             for obj, (_, indices, sample) in requests.items():
@@ -2981,6 +3232,7 @@ def remove_v24_hem_grab_artifacts(obj):
     for modifier_name in (
         ROOF_PIN_RELEASE_MIX_MODIFIER_NAME,
         REAR_DRAG_MIX_MODIFIER_NAME,
+        BUCKLE_MIX,
         "CC Rear Drag Weight",
     ):
         generated_modifier = obj.modifiers.get(modifier_name)
@@ -2992,6 +3244,7 @@ def remove_v24_hem_grab_artifacts(obj):
     for group_name in (
         REAR_DRAG_PIN_GROUP_NAME,
         REAR_DRAG_WEIGHT_GROUP_NAME,
+        BUCKLE_GROUP,
         "CC_REAR_DRAG_PIN",
         "CC_REAR_DRAG_WEIGHT",
     ):
@@ -3302,6 +3555,52 @@ def hem_band_weight(distance, width):
     return 1.0 - u * u * (3.0 - 2.0 * u)
 
 
+def configure_foam_stiffness(obj, settings):
+    """Retain stiff stitched turns while letting broad spans settle under load."""
+    if "cloth_foam_edge_band_mm" in obj:
+        settings.driver_remove("tension_stiffness")
+    firm = dict(source_group_vertex_weights(obj, FIRM_GROUP))
+    if not firm:
+        if obj.get("cloth_foam_edge_band_mm") is not None:
+            for name in (FOAM_BEND_GROUP, FOAM_TENSION_GROUP):
+                group = obj.vertex_groups.get(name)
+                if group is not None:
+                    obj.vertex_groups.remove(group)
+            del obj["cloth_foam_edge_band_mm"]
+        return False
+
+    width = FOAM_EDGE_BAND_MM / 1000
+    seams = {i for edge in obj.data.edges if edge.is_loose for i in edge.vertices if i in firm}
+    world = [obj.matrix_world @ v.co for v in obj.data.vertices]
+    distances = hem_band_distances(panel_adjacency(obj), seams, width, world)
+    # Map Oxford back to its usual tension at the end of the ramp.
+    oxford = (TENSION_STIFFNESS - FOAM_FACE_TENSION) / (FIRM_TENSION_STIFFNESS - FOAM_FACE_TENSION)
+    tension = dict.fromkeys(range(len(world)), oxford)
+    bend = {}
+    for i, weight in firm.items():
+        edge = hem_band_weight(distances.get(i, width), width)
+        bend[i] = weight * (FOAM_FACE_BEND_WEIGHT + (1 - FOAM_FACE_BEND_WEIGHT) * edge)
+        tension[i] = oxford + weight * (edge - oxford)
+    replace_weight_group(obj, FOAM_BEND_GROUP, bend.items())
+    replace_weight_group(obj, FOAM_TENSION_GROUP, tension.items())
+    settings.vertex_group_structural_stiffness = FOAM_TENSION_GROUP
+    settings.tension_stiffness = FOAM_FACE_TENSION
+    settings.tension_stiffness_max = FIRM_TENSION_STIFFNESS
+    settings.compression_stiffness_max = COMPRESSION_STIFFNESS
+    # Keep the top from catching on the bonnet during sew-in. Let the broad
+    # faces yield as the hem takes up tension, keeping seam weights at 1.
+    frames = staged_frames()
+    start = frames["sewing_ramp_end"]
+    span = frames["sewing_release_end"] - start
+    driver = settings.driver_add("tension_stiffness").driver
+    driver.expression = (
+        f"{TENSION_STIFFNESS:g}-({TENSION_STIFFNESS:g}-{FOAM_FACE_TENSION:g})"
+        f"*max(0,min(1,(frame-{start})/{span}))"
+    )
+    obj["cloth_foam_edge_band_mm"] = FOAM_EDGE_BAND_MM
+    return True
+
+
 def prepare_hem_shrink(obj):
     """Read-only preflight, run for all selected objects before any mutation."""
     owned = bool(obj.get("cloth_hem_shrink_owned", False))
@@ -3351,10 +3650,11 @@ def prepare_hem_shrink(obj):
     peak = max(factors)
     if peak == 0:
         return {}
+    groups = group_members(obj, ("PANEL_TOP", HEM_SHRINK_FRONT_GROUP, HEM_SHRINK_REAR_GROUP,
+                                *PERIMETER_GROUPS[2:]), threshold=0.0)
+
     def members(name):
-        group = obj.vertex_groups.get(name)
-        result = {v.index for v in obj.data.vertices if group and
-                  any(g.group == group.index and g.weight > 0 for g in v.groups)}
+        result = groups[name]
         if not result:
             raise RuntimeError(f"{obj.name}: missing or empty vertex group {name}.")
         return result
@@ -3367,12 +3667,7 @@ def prepare_hem_shrink(obj):
     # Walk face edges only. Panel meshes are disconnected except for loose sewing springs.
     # Mesh edges are unique. Only compute lengths reached by the bounded walk.
     world = [obj.matrix_world @ vertex.co for vertex in obj.data.vertices]
-    adjacency = [[] for _ in world]
-    for edge in obj.data.edges:
-        if not edge.is_loose:
-            i, j = edge.vertices
-            adjacency[i].append(j)
-            adjacency[j].append(i)
+    adjacency = panel_adjacency(obj)
     if any(not adjacency[i] for seed in seeds for i in seed):
         raise RuntimeError(f"{obj.name}: HEM has vertices disconnected from TOP faces.")
     width = HEM_SHRINK_BAND_WIDTH_MM / 1000.0
@@ -3457,16 +3752,26 @@ def apply_preset(obj, measured_difference_mm=None, hem_shrink_weights=None):
     if (ENABLE_ROOF_PIN_DURING_SIMULATION and obj.get("cc_level", True)
             and obj.get("cloth_panel_count") and placement_vehicle(obj)):
         steps = min(steps, GUIDED_STEPS)
-    settings.quality = PREVIEW_STEPS if obj.get("cc_fast", False) else steps
+    fast = bool(obj.get("cc_fast", False))
+    vehicle = placement_vehicle(obj)
+    steps = PREVIEW_STEPS if fast else steps
+    # Resolve sliding over small protrusions without changing material or timing.
+    if vehicle and vehicle.get("cc_open_mirror_pair", False):
+        steps = max(steps, OPEN_MIRROR_STEPS)
+    settings.quality = steps
     obj["cloth_quality_steps"] = settings.quality
     settings.time_scale = TIME_SCALE
-    settings.mass = MASS_PER_VERTEX
-    settings.air_damping = AIR_DAMPING
-
-    # Structured-cover preset: resist stretch, shear and folds more strongly.
-    # Mass is retained for comparison; this is not a calibrated fabric model.
     settings.tension_stiffness = TENSION_STIFFNESS
     settings.compression_stiffness = COMPRESSION_STIFFNESS
+    foam = configure_foam_stiffness(obj, settings)
+    mass = MASS_PER_VERTEX * FOAM_COVER_MASS_FACTOR if foam else MASS_PER_VERTEX
+    settings.mass = mass
+    settings.air_damping = AIR_DAMPING
+    if foam:
+        drag = (FOAM_PREVIEW_AIR_DAMPING_PER_KG if fast
+                else FOAM_AIR_DAMPING_PER_KG)
+        settings.air_damping = max(AIR_DAMPING, drag * mass)
+
     settings.shear_stiffness = SHEAR_STIFFNESS
     settings.bending_stiffness = BENDING_STIFFNESS
     settings.bending_model = BENDING_MODEL
@@ -3474,7 +3779,7 @@ def apply_preset(obj, measured_difference_mm=None, hem_shrink_weights=None):
     settings.tension_damping = TENSION_DAMPING
     settings.compression_damping = COMPRESSION_DAMPING
     settings.shear_damping = SHEAR_DAMPING
-    settings.bending_damping = BENDING_DAMPING
+    settings.bending_damping = FOAM_COVER_BENDING_DAMPING if foam else BENDING_DAMPING
 
     # The cover has an open hem, so closed-volume Cloth Pressure can leak and
     # propel the mesh. V7 keeps pressure disabled and uses bounded temporary
@@ -3495,12 +3800,18 @@ def apply_preset(obj, measured_difference_mm=None, hem_shrink_weights=None):
     obj["cloth_gravity_status"] = configure_gravity_driver(modifier)
 
     # Automatic anchors settle onto the vehicle when the ray tests find its roof.
-    pin_group, pin_indices, pin_group_status = ensure_roof_pin_group(obj)
+    # Snapshot only source groups for this cover. Never reuse across edits or vehicles.
+    names = {PIN_GROUP_NAME, "PANEL_CENTER", *PERIMETER_GROUPS[:2], *semantic_top_group_names(obj)}
+    names.update(g.name for g in obj.vertex_groups if g.name.startswith(("PANEL_LEFTEND", "PANEL_RIGHTEND"))
+                 or re.fullmatch(r"S\d+_(UPPER|LOWER)(WHITE|GREY)", g.name))
+    members = group_members(obj, names)
+    pin_group, pin_indices, pin_group_status = ensure_roof_pin_group(obj, members)
     roof_pin_status = configure_roof_pin_driver(
         obj,
         modifier,
         pin_group,
         pin_indices,
+        members,
     )
     has_pin_reference = bool(settings.vertex_group_mass)
     obj["cloth_roof_pin_group_status"] = pin_group_status
@@ -3560,17 +3871,18 @@ def apply_preset(obj, measured_difference_mm=None, hem_shrink_weights=None):
 
     # Store enough metadata in the .blend file to identify the exact preset.
     obj["cloth_preset"] = PRESET_NAME
-    obj["cloth_material_preset"] = MATERIAL_PRESET_NAME
+    obj["cloth_material_preset"] = FOAM_PRESET_NAME if foam else MATERIAL_PRESET_NAME
     obj["cloth_preset_embedded"] = True
     obj["cloth_mesh_edge_target_mm"] = MESH_EDGE_TARGET_MM
-    obj["cloth_mass"] = MASS_PER_VERTEX
+    obj["cloth_mass"] = mass
     obj["cloth_tension"] = TENSION_STIFFNESS
     obj["cloth_compression"] = COMPRESSION_STIFFNESS
     obj["cloth_shear"] = SHEAR_STIFFNESS
     obj["cloth_bending"] = BENDING_STIFFNESS
     obj["cloth_shade_smooth"] = SHADE_SMOOTH
+    grip = FRONT_WRAP_GRIP_WEIGHT if obj["cloth_front_wrap"] else ROOF_CONTACT_WEIGHT
     obj["cloth_pin_vertex_weight"] = (
-        (ROOF_CONTACT_WEIGHT if obj["cloth_roof_surface_contact"] else PIN_VERTEX_WEIGHT)
+        (grip if obj["cloth_roof_surface_contact"] else PIN_VERTEX_WEIGHT)
         if has_pin_reference else 0.0
     )
 
@@ -3613,6 +3925,38 @@ HEM_PULL_STANDARD = (11, 9, 13, 0.70)
 HEM_PULL_LIMIT_MM = 230.0
 HEM_PULL_EXTRA_MM = 20.0
 HEM_LIVE_KEY = "CC_HEM_LIVE_LEVEL"
+# On foam covers let the two skirts give while the ends wrap the bumpers.
+FOAM_SIDE_PULL_FACTOR = 0.76
+HEM_TUCK_MM = 160.0
+HEM_UNDERSIDE_CLEARANCE_MM = 85.0
+# Only for the forward-biased roof grip. The rear must still be able to
+# reach its lip after giving up length. These are limits on spring goals.
+FRONT_WRAP_DROP_MM = 525.0
+FRONT_WRAP_REAR_DROP_MM = 350.0
+FRONT_WRAP_WEIGHT = 0.97
+# Keep some side load to avoid tensioning the centre across the windscreen.
+FRONT_WRAP_SIDE_FACTOR = 0.92
+FRONT_WRAP_TUCK_MM = 130.0
+FRONT_WRAP_CORNER_MM = 60.0
+
+# 000 loads a fresh namespace per import. Only its quick preview overrides
+# the 15-frame preset. Leave one frame after the tuck for settling.
+SVG_QUICK_PREVIEW = dict(
+    PRESET_NAME="CarCover_10F_V39_SoftHem",
+    SIMULATION_END_OFFSET=9, TIME_SCALE=4.1,
+    BENDING_RECOVERY_START=1, BENDING_RECOVERY_END=3,
+    SEWING_RAMP_END=3, SEWING_RELEASE_START=5, SEWING_RELEASE_END=7,
+    GRAVITY_RAMP_END=3, ROOF_SETTLE_FRAMES=2,
+    ROOF_PIN_HOLD_END=5, ROOF_PIN_RELEASE_END=8,
+    HEM_SHRINK_START_OFFSET=4, HEM_SHRINK_END_OFFSET=7,
+    HEM_SHRINK_FRONT_FACTOR=0.29, HEM_SHRINK_REAR_FACTOR=0.29,
+    HEM_SHRINK_SIDE_FACTOR=0.12, SEAM_WELD_ENABLE_OFFSET=7,
+    HEM_PULL_REINFORCED=(6, 4, 8, 0.88), HEM_PULL_STANDARD=(7, 5, 8, 0.65),
+    FRONT_WRAP_WEIGHT=0.91, HEM_PULL_LIMIT_MM=210.0,
+    HEM_DRAG_START=3, HEM_DRAG_END=7, HEM_LEVEL_START=6,
+    HEM_LEVEL_END=8, HEM_DRAG_SETTLE_END=9,
+    OBJECT_COLLISION_DISTANCE_MM=13.0,
+)
 
 
 def hem_pull_targets(heights, floor_z):
@@ -3627,6 +3971,105 @@ def hem_pull_targets(heights, floor_z):
                     for i, z in heights.items()}
 
 
+def foam_end_goals(body, floor_z, points, ends, goals, *, front_wrap=False):
+    """Lower the end goals as needed, then tuck toward the opposite end.
+
+    Probe upward along each proposed path in world space. A wheel, a low
+    lip or a missed bumper must not pull a spring through the collider.
+    """
+    if not all(ends) or ends[0] & ends[1]:
+        return {}
+    centers = [sum((points[i] for i in ids), Vector()) / len(ids) for ids in ends]
+    axis = centers[1] - centers[0]
+    axis.z = 0
+    if axis.length < 2 * HEM_TUCK_MM / 1000:
+        return {}
+    axis.normalize()
+    across = Vector((-axis.y, axis.x, 0))
+    local = body.matrix_world.inverted_safe()
+    up = local.to_3x3() @ Vector((0, 0, 1))
+    offsets = {}
+    for ids, direction in zip(ends, (axis, -axis)):
+        drop = HEM_PULL_LIMIT_MM
+        tuck, corner = HEM_TUCK_MM, 0.0
+        if front_wrap:
+            if ids is ends[0]:
+                drop = FRONT_WRAP_DROP_MM
+                tuck, corner = FRONT_WRAP_TUCK_MM, FRONT_WRAP_CORNER_MM
+            else:
+                drop = FRONT_WRAP_REAR_DROP_MM
+        lateral = {i: points[i].dot(across) for i in ids}
+        left, right = min(lateral.values()), max(lateral.values())
+        for i, x in lateral.items():
+            # Fade into the side seams over the last few stitch intervals.
+            travel = max(corner / 1000, min(tuck / 1000, x - left, right - x))
+            if travel <= 0:
+                continue
+            point = points[i]
+            lower_bound = max(floor_z + OBJECT_COLLISION_DISTANCE_MM / 1000,
+                              point.z - drop / 1000)
+            for step in range(1, 5):
+                offset = direction * (travel * step / 4)
+                origin = point + offset
+                origin.z = floor_z - 0.01
+                hit, loc, _, _ = body.ray_cast(local @ origin, up)
+                if not hit:
+                    continue
+                clearance = (body.matrix_world @ loc).z - HEM_UNDERSIDE_CLEARANCE_MM / 1000
+                if clearance < lower_bound:
+                    break
+                goals[i] = min(goals[i], clearance)
+                offsets[i] = offset
+    return offsets
+
+
+BUCKLE_GROUP = "CC_HEM_BUCKLES"
+BUCKLE_MIX = "CC Buckle Pull"
+BUCKLE_RADIUS_MM = 250.0
+BUCKLE_EXTRA_MM = 120.0
+BUCKLE_LIMIT_MM = 340.0
+BUCKLE_WEIGHT = 0.98
+
+
+def hem_buckle_weights(obj, sides):
+    """Find the centre crossing on each marked hem edge, even on coarse meshes."""
+    mesh = obj.data
+    seeds = set()
+    for kind, shape in _mark_shapes(obj).items():
+        if shape not in (MARK_SHAPE_SEMICIRCLE, MARK_SHAPE_BUCKLE):
+            continue
+        attr = mesh.attributes.get(MARK_ATTRIBUTE_PREFIX + kind)
+        if attr is None or attr.domain != "CORNER" or attr.data_type != "FLOAT2":
+            continue
+        # UVs are per face. Ignore half-circles on other panels and never
+        # interpolate across two separately drawn marks.
+        for face in mesh.polygons:
+            loops = face.loop_indices
+            for n, loop in enumerate(loops):
+                i = mesh.loops[loop].vertex_index
+                if i not in sides:
+                    continue
+                prev = loops[n - 1]
+                j = mesh.loops[prev].vertex_index
+                if j not in sides:
+                    continue
+                u, v = attr.data[loop].vector
+                x, y = attr.data[prev].vector
+                if max(v, y) >= MARK_OUTSIDE or u * x > 0:
+                    continue
+                seeds.add(i if abs(u) <= abs(x) else j)
+    if not seeds:
+        return {}
+    # Walk along the hem, independent of the car orientation and folded pose.
+    adjacency = panel_adjacency(obj)
+    for i in sides:
+        adjacency[i] = [j for j in adjacency[i] if j in sides]
+    positions = {i: obj.matrix_world @ mesh.vertices[i].co for i in sides}
+    radius = BUCKLE_RADIUS_MM / 1000
+    distances = hem_band_distances(adjacency, seeds, radius, positions)
+    return {i: BUCKLE_WEIGHT * hem_band_weight(d, radius) for i, d in distances.items()}
+
+
 def _prepare_hem_sample(obj, requests, vehicles):
     """Schedule only fitted, enabled covers with a usable perimeter."""
     keys = obj.data.shape_keys
@@ -3635,8 +4078,8 @@ def _prepare_hem_sample(obj, requests, vehicles):
             if old.name.startswith(HEM_LIVE_KEY):
                 old.driver_remove("value")
                 obj.shape_key_remove(old)
-    for name in ("cloth_hem_target_z_world", "cloth_hem_sample_spread_mm",
-                 "cloth_hem_level_vertex_count"):
+    for name in ("cloth_hem_target_z_world", "cloth_hem_sample_spread_mm", "cloth_hem_tuck_vertices",
+                 "cloth_hem_level_vertex_count", "cloth_buckle_start_frame", "cloth_buckle_vertex_count"):
         if name in obj:
             del obj[name]
     if not ENABLE_HEM_LEVEL_FEEDBACK or not obj.get("cc_hem_pull", True):
@@ -3649,7 +4092,9 @@ def _prepare_hem_sample(obj, requests, vehicles):
             obj["cloth_hem_pull_status"] = "skipped: no unique vehicle"
             return
         vehicle = colliders[0]
-    indices = vertex_indices_in_groups(obj, PERIMETER_GROUPS)
+    groups = group_members(obj, PERIMETER_GROUPS)
+    ends = [groups[name] for name in PERIMETER_GROUPS[:2]]
+    indices = vertex_indices_in_groups(obj, PERIMETER_GROUPS, groups)
     if not indices:
         obj["cloth_hem_pull_status"] = "skipped: no perimeter"
         return
@@ -3657,54 +4102,106 @@ def _prepare_hem_sample(obj, requests, vehicles):
     sample = bpy.context.scene.frame_start + schedule[0]
     print(f"[CC HEM] {obj.name}: sampling free drape through frame {sample}", flush=True)
     requests[obj] = (get_or_create_cloth_modifier(obj), indices, sample)
-    vehicles[obj] = (vehicle, schedule)
+    vehicles[obj] = (vehicle, schedule, ends)
 
 
-def configure_hem_level_feedback(objects):
+def configure_hem_level_feedback(objects, progress=None):
+    _finish_steps(_feedback_steps(objects, progress))
+
+
+def _feedback_steps(objects, progress=None):
     """Finish all free-drape measurements before adding any pull drivers."""
     requests, vehicles = {}, {}
     for obj in objects:
         _prepare_hem_sample(obj, requests, vehicles)
-    frames = _capture_cloth_frames(requests)
-    for obj, (cloth, indices, sample) in requests.items():
-        vehicle, schedule = vehicles[obj]
+    frames = yield from _capture_steps(requests, progress=progress)
+    for i, (obj, (cloth, indices, sample)) in enumerate(requests.items()):
+        if progress:
+            progress(90 + 10 * i / len(requests), f"配置下拉 {i+1}/{len(requests)} · {obj.name}")
+        yield
+        vehicle, schedule, ends = vehicles[obj]
         obj["cloth_hem_pull_status"] = _apply_hem_pull(
-            obj, cloth, vehicle, schedule, indices, frames[obj][sample]
+            obj, cloth, vehicle, schedule, indices, frames[obj][sample], ends
         )
     if requests:
         scene = bpy.context.scene
         scene.frame_set(scene.frame_start)
 
 
-def _apply_hem_pull(obj, cloth, vehicle, schedule, indices, points):
-    """Acquire the whole perimeter after sewing, then pull only along world -Z."""
+def _apply_hem_pull(obj, cloth, vehicle, schedule, indices, points, ends):
+    """Acquire the perimeter after sewing, lower it and wrap supported ends."""
     start, end = (bpy.context.scene.frame_start + offset for offset in schedule[1:3])
     weight = schedule[3]
     body = vehicle.evaluated_get(bpy.context.evaluated_depsgraph_get())
     floor_z = min((body.matrix_world @ Vector(corner)).z for corner in body.bound_box)
     heights = {i: p.z for i, p in points.items()}
     target, goals = hem_pull_targets(heights, floor_z)
+    weights = dict.fromkeys(indices, weight)
+    offsets = {}
+    front_wrap = obj["cloth_front_wrap"]
+    if obj.vertex_groups.get(FIRM_GROUP) is not None:
+        for i in indices - ends[0] - ends[1]:
+            weights[i] *= FRONT_WRAP_SIDE_FACTOR if front_wrap else FOAM_SIDE_PULL_FACTOR
+        offsets = foam_end_goals(body, floor_z, points, ends, goals, front_wrap=front_wrap)
+        if front_wrap:
+            for i in ends[0] & offsets.keys():
+                weights[i] = FRONT_WRAP_WEIGHT
 
-    # The first key replaces the flat pattern as the spring goal. The second
-    # adds just a vertical offset. Neither changes the solver's rest lengths.
+    end_ids = ends[0] | ends[1]
+    buckles = hem_buckle_weights(obj, indices - end_ids) if end_ids else {}
+    split = start + (end - start) // 2
+    if buckles:
+        weights = {i: weights[i] for i in end_ids}
+        obj["cloth_buckle_start_frame"] = split
+        obj["cloth_buckle_vertex_count"] = len(buckles)
+
+    # All keys are additive spring goals. The paper rest lengths stay unchanged.
     if obj.data.shape_keys is None:
         obj.shape_key_add(name="Basis", from_mix=False)
     grab = obj.shape_key_add(name=HEM_LIVE_KEY + "_GRAB", from_mix=False)
     pull = obj.shape_key_add(name=HEM_LIVE_KEY + "_PULL", from_mix=False)
     inverse = obj.matrix_world.inverted()
     local_z = inverse.to_3x3() @ Vector((0, 0, 1))
-    for i, point in points.items():
-        grab.data[i].co = inverse @ point
-        pull.data[i].co += local_z * (goals[i] - point.z)
+    for i in weights.keys() | buckles.keys():
+        grab.data[i].co = inverse @ points[i]
+    for i in weights:
+        pull.data[i].co += local_z * (goals[i] - points[i].z)
     grab.driver_add("value").driver.expression = f"max(0,min(1,frame-({start-1})))"
-    t = f"max(0,min(1,(frame-({start}))/{end-start}))"
-    pull.driver_add("value").driver.expression = f"({t})*({t})*(3-2*({t}))"
+
+    def ramp(key, first, last):
+        t = f"max(0,min(1,(frame-({first}))/{last-first}))"
+        key.driver_add("value").driver.expression = f"({t})*({t})*(3-2*({t}))"
+
+    ramp(pull, start, split if buckles else end)
+    if buckles:
+        late = obj.shape_key_add(name=HEM_LIVE_KEY + "_BUCKLES", from_mix=False)
+        for i, strength in buckles.items():
+            z = points[i].z
+            goal = max(floor_z + OBJECT_COLLISION_DISTANCE_MM / 1000,
+                       z - BUCKLE_LIMIT_MM / 1000, goals[i] - BUCKLE_EXTRA_MM / 1000)
+            late.data[i].co += local_z * (min(0, goal - z) * strength / BUCKLE_WEIGHT)
+        ramp(late, split, end)
+    if offsets:
+        tuck = obj.shape_key_add(name=HEM_LIVE_KEY + "_TUCK", from_mix=False)
+        for i, offset in offsets.items():
+            tuck.data[i].co += inverse.to_3x3() @ offset
+        # Let the hem descend before turning the corner. Leave the last
+        # frame for settling, also when standard sewing starts two frames later.
+        # With longer strokes, wait until the downward spring has almost
+        # finished. Pulling inward too soon catches the hem on the bumper.
+        tuck_start = end - 1 if front_wrap else start + 2
+        tuck_end = bpy.context.scene.frame_start + SIMULATION_END_OFFSET - 1
+        ramp(tuck, tuck_start, tuck_end)
+        obj["cloth_hem_tuck_vertices"] = len(offsets)
 
     settings = cloth.settings
     roof = source_group_vertex_weights(obj, settings.vertex_group_mass) if settings.vertex_group_mass else []
-    pin, _ = rebuild_rear_drag_pin_groups(obj, [(i, weight) for i in indices], roof)
+    pin, _ = rebuild_rear_drag_pin_groups(obj, weights.items(), roof)
+    for i, strength in buckles.items():
+        pin.add([i], strength * REAR_DRAG_RELEASE_VERTEX_WEIGHT, "REPLACE")
     acquire = get_or_create_rear_drag_weight_modifier(obj, cloth)
-    acquire.driver_add("mask_constant").driver.expression = f"max(0,min(1,(frame-({start}))/3))"
+    span = split - start if buckles else 3
+    acquire.driver_add("mask_constant").driver.expression = f"max(0,min(1,(frame-({start}))/{span}))"
     # Without a roof contact, release only the roof weights. The common
     # stiffness must stay nonzero for the perimeter even with roof pins off.
     if not obj.get("cloth_roof_surface_contact"):
@@ -3713,20 +4210,211 @@ def _apply_hem_pull(obj, cloth, vehicle, schedule, indices, points):
             order_dynamic_pin_modifiers(obj, release, acquire, cloth)
         settings.driver_remove("pin_stiffness")
         settings.pin_stiffness = PIN_STIFFNESS
+    if buckles:
+        replace_weight_group(obj, BUCKLE_GROUP, buckles.items())
+        mix = get_or_create_rear_drag_weight_modifier(obj, cloth, BUCKLE_MIX, BUCKLE_GROUP)
+        mix.driver_add("mask_constant").driver.expression = f"max(0,min(1,(frame-({split}))/{end-split}))"
     settings.vertex_group_mass = pin.name
     obj["cloth_hem_target_z_world"] = target
     obj["cloth_hem_sample_spread_mm"] = (max(heights.values()) - min(heights.values())) * 1000
-    obj["cloth_hem_level_vertex_count"] = len(indices)
-    return (f"{len(indices)} vertices, goal {1000*(target-floor_z):.0f} mm above vehicle base, "
-            f"weight {weight:g}, ramp {start}->{end}")
+    count = len(weights) + len(buckles)
+    obj["cloth_hem_level_vertex_count"] = count
+    stages = f"ends {start}->{split}, buckles {len(buckles)} vertices {split}->{end} @ {BUCKLE_WEIGHT}" if buckles else f"ramp {start}->{end}"
+    return (f"{count} vertices, goal {1000*(target-floor_z):.0f} mm above vehicle base, "
+            f"weight {min(weights.values()):g}–{max(weights.values()):g}, {stages}, "
+            f"tuck {len(offsets)} vertices, front wrap={front_wrap}")
 
 
 
-def main():
+# The same generators run synchronously in background jobs and between UI events
+# in interactive operators. Blender data must stay on the main thread.
+_JOB_KEY = "_cc_cloth_modal_job"
+
+
+def _finish_steps(steps):
+    while True:
+        try:
+            next(steps)
+        except StopIteration as done:
+            return done.value
+
+
+def check_cloth_idle(context):
+    if bpy.app.driver_namespace.get(_JOB_KEY):
+        raise RuntimeError("已有车衣任务运行中，请等待完成或按 Esc 停止")
+    if context.mode != "OBJECT":
+        raise RuntimeError("请先切换到物体模式")
+    if context.screen and context.screen.is_animation_playing:
+        raise RuntimeError("请先暂停动画播放")
+
+
+class ClothJob:
+    def __init__(self, context, steps):
+        self.steps = steps
+        self.scene = context.scene
+        self.layer = context.view_layer
+        self.wm = context.window_manager
+        self.timer = None
+        self.started = False
+
+    def start(self, operator, context):
+        check_cloth_idle(context)
+        if bpy.app.background:
+            operator.report({"INFO"}, _finish_steps(self.steps))
+            return {"FINISHED"}
+        try:
+            self.timer = self.wm.event_timer_add(0.06, window=context.window)
+            self.wm.modal_handler_add(operator)
+            bpy.app.driver_namespace[_JOB_KEY] = True
+            return {"RUNNING_MODAL"}
+        except Exception:
+            self.close()
+            raise
+
+    def close(self):
+        try:
+            self.steps.close()  # unwind temporary modifier visibility and progress
+        finally:
+            if self.timer is not None:
+                bpy.app.driver_namespace.pop(_JOB_KEY, None)
+                self.wm.event_timer_remove(self.timer)
+                self.timer = None
+
+    def tick(self, operator, context, event):
+        if event.type != "ESC" and event.type != "TIMER":
+            return {"RUNNING_MODAL"}
+        try:
+            if event.type == "ESC":
+                message = "车衣任务已停止"
+            elif context.scene != self.scene or context.view_layer != self.layer:
+                message = "场景或视图层已切换，车衣任务停止"
+            else:
+                self.started = True
+                next(self.steps)
+                return {"RUNNING_MODAL"}
+        except StopIteration as done:
+            self.close()
+            operator.report({"INFO"}, done.value)
+            return {"FINISHED"}
+        except Exception as error:
+            import traceback
+            traceback.print_exc()
+            message = f"车衣任务中止 · {error}"
+        self.close()
+        # CANCELLED discards Blender's undo step even after data has changed.
+        if self.started:
+            operator.report({"WARNING"}, message + "。可能保留部分修改，可用 Ctrl+Z 撤销本次操作")
+            return {"FINISHED"}
+        operator.report({"WARNING"}, message)
+        return {"CANCELLED"}
+
+
+
+@contextmanager
+def cloth_progress():
+    """One status bar for the entire operation, including nested setup."""
+    ui = not bpy.app.background and bpy.context.window is not None
+    percent, label = 0, ""
+
+    def draw(header, context):
+        row = header.layout.row(align=True)
+        row.ui_units_x = 18
+        row.progress(factor=percent / 100, text=f"车衣 {percent:.0f}%")
+        header.layout.label(text="Esc 停止 · " + label)
+        header.layout.separator_spacer()
+        header.layout.template_running_jobs()
+
+    def update(value, message):
+        nonlocal percent, label
+        percent, label = int(value), message
+        if not ui:
+            print(f"[CC PROGRESS] {percent}% {message}", flush=True)
+            return
+        wm.progress_update(value)
+        workspace.status_text_set(draw)
+
+    if ui:
+        workspace = bpy.context.workspace
+        wm = bpy.context.window_manager
+        wm.progress_begin(0, 100)
+    try:
+        yield update
+        update(100, "车衣处理完成")
+    finally:
+        if ui:
+            workspace.status_text_set(None)
+            wm.progress_end()
+
+
+def main(progress=None):
+    return _finish_steps(setup_steps(progress))
+
+
+def dense_vehicle(obj):
+    if not obj.get("cc_vehicle_only", True):
+        return None
+    vehicle = placement_vehicle(obj)
+    if not vehicle or vehicle.type != "MESH" or vehicle.get(COLLISION_PROXY_TAG):
+        return None
+    mesh = vehicle.data
+    if len(mesh.vertices) >= 50000 or len(mesh.loop_triangles) >= 100000:
+        return vehicle
+    return None
+
+
+def _exterior_loader():
+    from pathlib import Path
+    import runpy
+    source = globals().get("__file__")
+    path = Path(source).with_name("200_collision_exterior.py") if source else None
+    if not path or not path.is_file():
+        raise RuntimeError("高面数车身需要 200_collision_exterior.py，请从车衣工具菜单运行")
+    return runpy.run_path(str(path))["main"]
+
+
+def _proxy_steps(objects, progress):
+    context = bpy.context
+    targets = {}
+    for obj in objects:
+        vehicle = dense_vehicle(obj)
+        if vehicle and obj.get("cc_auto_proxy", True):
+            targets.setdefault(vehicle, []).append(obj)
+    if not targets:
+        return
+    build = _exterior_loader()
+    active, selected = context.active_object, list(context.selected_objects)
+    for i, (vehicle, covers) in enumerate(targets.items()):
+        progress(5, f"轻量碰撞壳 {i+1}/{len(targets)} · {vehicle.name}")
+        yield
+        if not vehicle.visible_get() or vehicle.hide_select:
+            raise RuntimeError(f"{vehicle.name} 不可见或不可选，请先显示车身并允许选择")
+        try:
+            bpy.ops.object.select_all(action="DESELECT")
+            vehicle.select_set(True)
+            context.view_layer.objects.active = vehicle
+            if list(context.selected_objects) != [vehicle]:
+                raise RuntimeError(f"无法单独选择 {vehicle.name} 生成碰撞壳")
+            shell = build(mirror_mode="KEEP")
+            shell.show_in_front = False
+            for obj in covers:
+                obj["cc_vehicle"] = shell
+                obj["cloth_placement_vehicle"] = shell.name
+        finally:
+            bpy.ops.object.select_all(action="DESELECT")
+            for obj in selected:
+                obj.select_set(True)
+            context.view_layer.objects.active = active
+        yield
+
+
+def setup_steps(progress=None, candidates=None):
+    if progress is None:
+        with cloth_progress() as update:
+            return (yield from setup_steps(update, candidates))
     if bpy.context.mode != "OBJECT":
         raise RuntimeError("请先切换到 Object Mode，再运行脚本。")
 
-    objects, rejected = selected_cloth_meshes()
+    objects, rejected = selected_cloth_meshes(candidates)
     for obj, reason in rejected:
         print(f"[CC CLOTH] skipped collider {obj.name}: {reason}")
 
@@ -3743,10 +4431,15 @@ def main():
             "如果碰撞代理上已误加 Cloth，请先删除该 Cloth 修改器。"
         )
 
-    hem_shrink_plans = {obj.name: prepare_hem_shrink(obj) for obj in objects}
+    hem_shrink_plans = {}
+    for i, obj in enumerate(objects):
+        progress(5 * i / len(objects), f"检查下摆 {i+1}/{len(objects)} · {obj.name}")
+        yield
+        hem_shrink_plans[obj.name] = prepare_hem_shrink(obj)
 
     # Capture every selected object before setup resets the frame/cache of any.
     hem_measurements = {obj.name: measure_settled_hem_difference(obj) for obj in objects}
+    yield from _proxy_steps(objects, progress)
 
     required_end = bpy.context.scene.frame_start + SIMULATION_END_OFFSET
     bpy.context.scene.frame_end = required_end
@@ -3763,11 +4456,12 @@ def main():
             "Mesh；车体碰撞不会生效。"
         )
 
-    results = {
-        obj: apply_preset(obj, hem_measurements[obj.name], hem_shrink_plans[obj.name])
-        for obj in objects
-    }
-    configure_hem_level_feedback(objects)
+    results = {}
+    for i, obj in enumerate(objects):
+        progress(5 + 15 * i / len(objects), f"设置布料 {i+1}/{len(objects)} · {obj.name}")
+        yield
+        results[obj] = apply_preset(obj, hem_measurements[obj.name], hem_shrink_plans[obj.name])
+    yield from _feedback_steps(objects, progress)
     # Replace handlers left by V19 even when every generated field is disabled.
     if ensure_force_stage_handler():
         car_cover_force_stage_handler(bpy.context.scene)
@@ -3787,8 +4481,8 @@ def main():
             baked_objects.append(obj.name)
 
         print(
-            f"{obj.name}: material={MATERIAL_PRESET_NAME}, "
-            f"quality={obj['cloth_quality_steps']}, mass={MASS_PER_VERTEX}, "
+            f"{obj.name}: material={obj['cloth_material_preset']}, "
+            f"quality={obj['cloth_quality_steps']}, mass={obj['cloth_mass']}, "
             f"bend={BENDING_STIFFNESS}, "
             f"sewing={obj['cloth_sewing_status']}, "
             f"bend={obj['cloth_bending_status']}, "
@@ -3895,7 +4589,7 @@ def main():
         )
 
     print("")
-    print(f"{PRESET_NAME}: 15-frame weighted hem and roof grip.")
+    print(f"{PRESET_NAME}: {SIMULATION_END_OFFSET + 1}-frame weighted hem and roof grip.")
     print("Clear Cloth cache and replay sequentially from Scene Start. Rerun after geometry changes.")
 
 
@@ -3905,48 +4599,58 @@ class CC_OT_setup_cloth(bpy.types.Operator):
 
     bl_idname = "cc.setup_cloth"
     bl_label = f"车罩 Cloth 设置（{PRESET_NAME}）"
-    bl_options = {"REGISTER", "UNDO"}
+    bl_options = {"UNDO", "BLOCKING"}
 
     roof_pin: bpy.props.BoolProperty(
         name="车顶柔性防滑",
         description="只在探到车顶的位置施加柔性防滑，货斗上方自由垂落。关闭后只靠碰撞摩擦防滑",
         default=ENABLE_ROOF_PIN_DURING_SIMULATION,
     )
-    fast: bpy.props.BoolProperty(name="快速预览（34 步）", default=True,
-        description="关闭后，启用车顶固定和水平引导的多裁片套车使用 52 步，其他情况使用 68 步")
+    fast: bpy.props.BoolProperty(name="快速预览", default=True,
+        description="预览每帧 34 步，关闭后使用 52 或 68 步。新碰撞壳检测到展开的成对后视镜时，两档均提高至 80 步")
     vehicle_only: bpy.props.BoolProperty(name="仅碰撞当前车体", default=True)
+    auto_proxy: bpy.props.BoolProperty(name="高面数车身自动建碰撞壳", default=True)
     level: bpy.props.BoolProperty(name="拼色线水平引导", default=True)
-    hem_pull: bpy.props.BoolProperty(name="整圈下摆加强下拉", default=True,
-        description="先预模拟 10 或 12 帧，按实际垂落高度向下牵引前后左右下摆，关闭则只保留配重与收口")
+    hem_pull: bpy.props.BoolProperty(name="下摆分阶段下拉", default=True,
+        description="先拉前后端，再加强下拉两侧卡扣附近。无卡扣标记时沿用整圈下拉。关闭则只保留配重与收口")
     reinforce_seams: bpy.props.BoolProperty(name="加强拼片缝合", default=True,
         description="拼片版型套车时提前拉合接缝，收下摆时保持拉力，最后仅焊接短缝合边。关闭可使用原参数")
 
-    def execute(self, context):
+    def _steps(self):
         global ENABLE_ROOF_PIN_DURING_SIMULATION
         ENABLE_ROOF_PIN_DURING_SIMULATION = self.roof_pin
-        try:
-            for obj in selected_cloth_meshes()[0]:
-                obj["cc_fast"] = self.fast
-                obj["cc_vehicle_only"] = self.vehicle_only
-                obj["cc_level"] = self.level
-                obj["cc_hem_pull"] = self.hem_pull
-                obj["cc_reinforce_seams"] = self.reinforce_seams
-            main()
-        except (RuntimeError, ValueError) as error:
-            # Report in Blender instead of raising, so an attached debugger
-            # does not stop in this Text block, which has no source file.
-            self.report({"ERROR"}, str(error))
-            print(f"[CC CLOTH ERROR] {error}")
-            return {"CANCELLED"}
+        for obj in selected_cloth_meshes()[0]:
+            obj["cc_fast"] = self.fast
+            obj["cc_vehicle_only"] = self.vehicle_only
+            obj["cc_auto_proxy"] = self.auto_proxy
+            obj["cc_level"] = self.level
+            obj["cc_hem_pull"] = self.hem_pull
+            obj["cc_reinforce_seams"] = self.reinforce_seams
+        yield from setup_steps()
         pin = "开启" if self.roof_pin else "关闭"
-        self.report({"INFO"}, f"布料设置完成（车顶柔性防滑{pin}），请从起始帧播放")
-        return {"FINISHED"}
+        return f"布料设置完成（车顶柔性防滑{pin}），请从起始帧播放"
+
+    def execute(self, context):
+        try:
+            self._job = ClothJob(context, self._steps())
+            return self._job.start(self, context)
+        except Exception as error:
+            self.report({"ERROR"}, str(error))
+            return {"CANCELLED"}
+
+    def modal(self, context, event):
+        return self._job.tick(self, context, event)
+
+    def cancel(self, context):
+        if hasattr(self, "_job"):
+            self._job.close()
 
     def invoke(self, context, event):
         obj = context.active_object
         if obj:
             self.fast = bool(obj.get("cc_fast", True))
             self.vehicle_only = bool(obj.get("cc_vehicle_only", True))
+            self.auto_proxy = bool(obj.get("cc_auto_proxy", True))
             self.level = bool(obj.get("cc_level", True))
             self.hem_pull = bool(obj.get("cc_hem_pull", True))
             self.reinforce_seams = bool(obj.get("cc_reinforce_seams", True))
@@ -3955,6 +4659,7 @@ class CC_OT_setup_cloth(bpy.types.Operator):
 
 def launch_cloth_dialog():
     """Register safely on repeated Text Editor runs and open the settings dialog."""
+    check_cloth_idle(bpy.context)
     previous = getattr(bpy.types, CC_OT_setup_cloth.__name__, None)
     if previous is not None:
         try:

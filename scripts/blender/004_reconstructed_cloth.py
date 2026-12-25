@@ -69,6 +69,7 @@ def _triangulate(ring):
 # Initial clearance and stitch opening, in Blender metres.
 BODY_CLEARANCE = 0.20
 PANEL_GAP = 0.12
+FRONT_MODE = "AUTO"
 
 
 def _shell_points(body):
@@ -85,6 +86,44 @@ def _proxy_source(obj):
     if not source and obj.name.endswith(" Exterior Collision"):
         source = bpy.context.scene.objects.get(obj.name.removesuffix(" Exterior Collision"))
     return source
+
+
+def _cab_axis(points, axis):
+    """Return the rearward axis for a short cab with a clear long bed."""
+    if not len(points):
+        return axis
+    along = points[:, :2] @ axis
+    height = points[:, 2]
+    length = np.ptp(along)
+    if length < 1e-6 or np.ptp(height) < 1e-6:
+        return axis
+    # Equal-length bins give the roof and bed the same influence regardless
+    # of modelling detail. Ignore isolated antenna peaks and small mesh gaps.
+    bins = np.clip(((along - along.min()) * (30 / length)).astype(int), 0, 29)
+    profile = np.full(30, -1.0)
+    np.maximum.at(profile, bins, height - height.min())
+    if np.count_nonzero(profile >= 0) < 24:
+        return axis
+    smooth = np.median(np.lib.stride_tricks.sliding_window_view(profile, 3), axis=1)
+    high = np.flatnonzero(smooth >= .84 * smooth.max()) + 1
+    if not 5 <= len(high) <= 13 or np.any(np.diff(high) > 1):
+        return axis
+    left, right = high[0], 29 - high[-1]
+    if min(left, right) < 4 or max(left, right) < 12 or abs(left - right) < 5:
+        return axis
+    # The positive longitudinal axis runs from the short hood to the bed.
+    return axis if left < right else -axis
+
+
+def _orient_target(target, graph):
+    vehicle, axis = target
+    if FRONT_MODE == "MODEL":
+        return target
+    body = vehicle.evaluated_get(graph)
+    axis = _cab_axis(_shell_points(body), axis)
+    if FRONT_MODE == "REVERSE":
+        axis = -axis
+    return vehicle, axis
 
 
 def _vehicle_targets(length, selection=None, *, batch=False):
@@ -152,13 +191,13 @@ def _vehicle_targets(length, selection=None, *, batch=False):
             shells.setdefault(source, (obj, axis))
     resolved = [shells.get(car, target) for car, target in targets.items()]
     if not batch:
-        return resolved[:1] or [None]
+        return [_orient_target(resolved[0], graph)] if resolved else [None]
     if not resolved:
         raise ValueError("所选物体中没有与版型尺寸匹配的可编辑车身或碰撞壳。")
     skipped = sorted(o.name for o in selected if (_proxy_source(o) or o) not in targets)
     if skipped:
         print("[CC WORKFLOW] 跳过不匹配的选中物体：" + "、".join(skipped))
-    return resolved
+    return [_orient_target(target, graph) for target in resolved]
 
 
 def _vehicle_target(length, selection=None):

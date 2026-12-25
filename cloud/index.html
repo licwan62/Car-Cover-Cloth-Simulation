@@ -3,7 +3,8 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>自动套车</title>
+    <base href="/fit-cloud/">
+    <title>套车效果</title>
     <style>
       :root {
         --bg: #f4f6fa;
@@ -241,18 +242,50 @@
           min-width: 165px;
         }
       }
+      #entryLinks{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:0 0 14px}
+      #entryLinks a,.fit-card{background:var(--paper);border:1px solid var(--line);border-radius:12px;color:var(--ink);text-decoration:none}
+      #entryLinks a{min-height:44px;display:inline-flex;align-items:center;padding:0 16px;font-weight:600}
+      #entryLinks a:first-child{background:var(--accent);color:var(--paper)}
+      #desk.gallery #layout{display:block}
+      #desk.gallery :is(#catalog,#clear,#compare,#sync,#receipt){display:none}
+      #desk.gallery #sheet{border:none;background:none}
+      .fit-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:16px;padding:2px}
+      .fit-card{display:grid;overflow:hidden;padding-bottom:12px;gap:6px;min-width:0}
+      .fit-card img{width:100%;aspect-ratio:1.85;object-fit:contain;background:#e8edf3}
+      .fit-card strong,.fit-card span{padding:0 14px;overflow-wrap:anywhere}
+      .fit-card span{color:var(--sub);font-size:13px}
+      .fit-card:is(:hover,:focus-visible),#entryLinks a:focus-visible{border-color:var(--accent);outline:2px solid var(--accent)}
+      #sheet .gallery-note{padding:20px;text-align:center;background:var(--paper);border-radius:12px}
+      #angle{min-height:44px}
+      #desk #pager button,#desk #tabs button{min-height:44px}
+      @media(max-width:760px){
+        #desk #entryLinks{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:8px 0}
+        #entryLinks a{justify-content:center;padding:0 4px;font-size:14px}
+        #desk #status{display:none}
+        #desk.gallery .tools:has(#angle){display:flex!important}
+        #desk.gallery #angle{width:100%}
+        #desk .fit-grid{gap:10px}
+        #desk #catalog:has(#groups){max-height:none}
+        #desk #groups button{min-height:44px}
+      }
     </style>
   </head>
   <body>
     <div id="desk">
       <div class="tools">
-        <h1>自动套车</h1>
-        <span id="status">读取资料中…</span
-        ><a href="/car/custom-analysis.html#fits">F1 套车图库 ↗</a
-        ><button id="reload">刷新</button>
+        <h1>套车效果</h1>
+        <span id="status">读取资料中…</span>
+        <button id="reload">刷新</button>
       </div>
+      <nav id="entryLinks" aria-label="套车资料">
+        <a href="/car/custom-analysis.html?view=cards#fits">套车图库 ↗</a>
+        <a href="/car/custom-analysis.html#patterns">定制与通用版型 ↗</a>
+        <a href="/car/custom-analysis.html#fits">套车管理 ↗</a>
+        <a href="/car/custom-analysis.html?view=upload#fits">上传效果图 ↗</a>
+      </nav>
       <div class="tools" id="tabs"></div>
       <div class="tools">
+        <select id="angle" aria-label="效果图视角"><option value="LEFT">左侧效果</option><option value="RIGHT">右侧效果</option><option value="FRONT">车头效果</option><option value="REAR">车尾效果</option><option value="LEFT_FRONT_HIGH">左前高视角</option><option value="RIGHT_REAR_LOW">右后高视角</option></select>
         <input
           id="q"
           type="search"
@@ -279,17 +312,18 @@
         panel = $("panel"),
         detail = $("detail"),
         names = {
+          gallery: "套车效果图",
           models: "模型审核",
           patterns: "缝纫版型",
           drawings: "F0 图纸",
-          jobs: "任务队列",
+          jobs: "导出管理",
           history: "历史试套",
         },
         cars = new Set(),
         patterns = new Set(),
         results = new Set();
       let data,
-        tab = "models",
+        tab = new URLSearchParams(location.search).has("model") ? "models" : "gallery",
         group = "",
         page = 0,
         origin,
@@ -344,6 +378,7 @@
           : "—";
       function choose(k) {
         tab = k;
+        history.replaceState(null,"","/fit-cloud/effects/?tab="+encodeURIComponent(k));
         group = "";
         page = 0;
         $("q").value = $("filter").value = "";
@@ -366,16 +401,61 @@
         $("compare").textContent = "对比 (" + results.size + ")";
         $("compare").disabled = results.size < 2 || results.size > 4;
       }
+      let requestId=0,delay;
+      function gallery(){
+        const token=++requestId;
+        clearTimeout(delay);
+        const q=$("q").value.trim(),angle=$("angle").value;
+        $("sheet").innerHTML='<div class="gallery-note">正在读取套车效果图…</div>';
+        $("pager").replaceChildren();
+        delay=setTimeout(async()=>{
+          try{
+            const response=await fetch("/api/v1/cover-fits/resolve",{method:"POST",headers:{"Content-Type":"application/json","X-Fit-Request":"1","Idempotency-Key":crypto.randomUUID()},body:JSON.stringify({view:"cards",group:"size",q,offset:page*12,limit:12})});
+            if(!response.ok)throw Error(response.status);
+            const doc=await response.json();
+            if(token!==requestId||tab!=="gallery")return;
+            const grid=document.createElement("div");
+            grid.className="fit-grid";
+            for(const r of doc.items){
+              const card=document.createElement("a");
+              card.className="fit-card";
+              card.href="/car/custom-analysis.html?view=cards&fit_id="+encodeURIComponent(r.id)+"#fits";
+              const v=r.vehicle||{},thumbs=r.thumbs||{};
+              const title=[v.year,v.make,v.model,v.version].filter(Boolean).join(" ")||r.model_name||"待关联车型";
+              const key=thumbs[angle]||thumbs.LEFT||Object.values(thumbs)[0];
+              if(key){
+                const img=new Image();img.loading="lazy";img.decoding="async";img.src="/api/v1/cover-fits/assets/"+encodeURIComponent(key)+"?preview=360";img.alt=title;card.append(img);
+              }
+              const name=document.createElement("strong"),meta=document.createElement("span");
+              name.textContent=title;
+              meta.textContent=[r.size,r.pattern_id||r.cloth,r.rating,!thumbs[angle]?"其他视角":""].filter(Boolean).join(" · ");
+              card.append(name,meta);grid.append(card);
+            }
+            $("sheet").replaceChildren(grid);
+            if(!doc.items.length)$("sheet").innerHTML='<div class="gallery-note">没有匹配的套车图</div>';
+            $("pager").textContent=doc.total+" 个案例 · "+(page+1)+" / "+Math.max(1,Math.ceil(doc.total/12));
+            action("上一页",()=>{page--;gallery()},$("pager"),!page);
+            action("下一页",()=>{page++;gallery()},$("pager"),(page+1)*12>=doc.total);
+          }catch{
+            if(token===requestId&&tab==="gallery")$("sheet").innerHTML='<div class="gallery-note">图库读取失败，请刷新或打开<a href="/car/custom-analysis.html?view=cards#fits">套车图库</a></div>';
+          }
+        },180);
+      }
+      $("angle").onchange=gallery;
       function draw() {
         if (!data) return;
         $("tabs").replaceChildren();
         for (let [k, n] of Object.entries(names))
           action(
-            n + " " + data[k].length,
+            k==="gallery"?n:n + " " + data[k].length,
             () => choose(k),
             $("tabs"),
           ).className = k === tab ? "on" : "";
         counts();
+        $("desk").classList.toggle("gallery",tab==="gallery");
+        $("angle").hidden=tab!=="gallery";
+        if(tab==="gallery")return gallery();
+        requestId++;clearTimeout(delay);
         let a = data[tab].filter((x) => match(x, $("q").value));
         $("groups").replaceChildren();
         for (let k of ["", ...new Set(a.map(groupOf))]) {
@@ -564,6 +644,24 @@
             "</pre></details>",
         );
         let c = $("controls");
+        const mid = tab==="models" ? x.id : x.mid;
+        if(mid){
+          const link=document.createElement("a");
+          link.href="/fit-cloud/shapes/?id="+encodeURIComponent(mid);
+          link.textContent="查看俯视轮廓与耳位 →";
+          c.before(link);
+          fetch("shapes/data?brief=1").then(r=>r.json()).then(d=>{
+            const car=d.models.find(m=>m.id===mid),s=car?.shape;
+            if(car?.slot&&link.isConnected){
+              const stage=document.createElement("a");
+              stage.href="/fit-cloud/compare/#"+encodeURIComponent(car.slot)+";3D;overlay;0";
+              stage.textContent="打开 3D 展示台 ↗";
+              stage.style.cssText="display:inline-flex;align-items:center;min-height:44px;margin-right:18px";
+              link.before(stage);
+            }
+            if(s)link.textContent=(s.arc?"镜根弧长 "+s.arc+" mm · 去镜圆润度 "+s.body_pct+"%":"耳位待核")+" · 查看轮廓 →";
+          }).catch(()=>{});
+        }
         if (tab === "models") {
           c.innerHTML =
             "<p>" +
@@ -692,7 +790,6 @@
           if (!r.ok) throw Error(r.status);
           data = await r.json();
           $("status").textContent =
-            "自动套车已暂停 · " +
             (data.online ? "工作站在线" : "等待工作站") +
             " · " +
             ["只读", "编辑", "审核", "管理"][data.level] +
@@ -764,6 +861,9 @@
         page = 0;
         draw();
       };
+      const params=new URLSearchParams(location.search);
+      $("q").value=params.get("model")||params.get("q")||"";
+      if(Object.hasOwn(names,params.get("tab")))tab=params.get("tab");
       $("reload").onclick = refresh;
       refresh();
       setInterval(() => {

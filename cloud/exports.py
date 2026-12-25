@@ -1,3 +1,4 @@
+import cloud_store
 import secrets, time, base64, io, re
 from PIL import Image
 from flask import g, abort
@@ -50,7 +51,7 @@ def part(db, j, d, angles):
         ):
             abort(400)
         im.load()
-    db.execute("insert or replace into images values(?,?,?)", (j["id"], a, b))
+    db.execute("insert or replace into images values(?,?,?)", (j["id"], a, cloud_store.pack(b)))
     j.setdefault("parts", {})[a] = d["sha"]
 
 

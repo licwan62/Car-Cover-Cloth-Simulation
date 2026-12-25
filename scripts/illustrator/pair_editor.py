@@ -19,7 +19,8 @@ ROLE_NAMES = dict(
 )
 HEM_NAMES = dict(zip(HEMS, ("车头", "车尾", "左侧", "右侧", "其他")))
 COLORS = ("#1479cc", "#d56019")
-MODES = ("选蓝边", "选橙边", "切分", "下摆", "拆除")
+AUTO = -1
+MODES = ("自动配对", "选蓝边", "选橙边", "切分", "下摆", "拆除")
 
 
 def append_chain(chain, s, size):
@@ -67,7 +68,7 @@ class Editor:
         self.manual = False
         self.cuts = {}
         self.chains = [[], []]
-        self.mode = tk.IntVar(root, 0)
+        self.mode = tk.IntVar(root, AUTO)
         self.role = tk.StringVar(root)
         self.hemlabel = tk.StringVar(root, "自动位置")
         self.firm = tk.BooleanVar(root)
@@ -100,7 +101,7 @@ class Editor:
         self.info = tk.Label(bar, bg="white", fg="#536a7c", anchor="w")
         self.info.pack(side="left", padx=14, fill="x", expand=True)
         self.tools = ttk.Frame(root, padding=6)
-        for i, label in enumerate(MODES):
+        for i, label in enumerate(MODES, start=AUTO):
             ttk.Radiobutton(
                 self.tools,
                 text=label,
@@ -271,7 +272,7 @@ class Editor:
         free = list(self.free())
         self.pending = [p for p in self.pending if available(p, free)]
         self.manual = not self.pending and bool(free)
-        self.mode.set(0)
+        self.mode.set(AUTO)
         self.filter.set(False)
         self.chains = [[], []]
         if self.pending:
@@ -294,7 +295,7 @@ class Editor:
         self.manual = True
         if self.chains[0] and self.chains[0][0]["start"] > self.chains[0][0]["end"]:
             self.chains = [opposite(chain) for chain in self.chains]
-        self.mode.set(3 if self.pending and "span" in self.pending[0] else 0)
+        self.mode.set(3 if self.pending and "span" in self.pending[0] else AUTO)
         self.draw()
 
     def replace_side(self, side):
@@ -302,7 +303,7 @@ class Editor:
             return
         self.remember()
         self.chains[side] = []
-        self.mode.set(side)
+        self.mode.set(AUTO)
         self.draw()
 
     def confirm(self, item=None):
@@ -386,7 +387,7 @@ class Editor:
     def clear(self, *_):
         if self.manual:
             self.chains = [[], []]
-            self.mode.set(0)
+            self.mode.set(AUTO)
             self.draw()
 
     def reset(self):
@@ -499,6 +500,15 @@ class Editor:
         self.result = self.state
         self.root.destroy()
 
+    def auto_side(self, source):
+        # Keep continuous segments on one side. New panels fill the shorter
+        # side, so a single long edge can be paired with several inserts.
+        for side, chain in enumerate(self.chains):
+            if any(edge["source"] == source for edge in chain):
+                return side
+        a, b = map(self.g.total, self.chains)
+        return int(a > b)
+
     def click(self, e):
         c = self.canvas
         hits = [
@@ -510,6 +520,12 @@ class Editor:
         if not hits:
             return
         mode = 4 if e.state & 1 else 1 if e.num == 3 else self.mode.get()
+        if self.manual and mode == AUTO:
+            # For coincident outlines, let a second click pick the other panel.
+            selected = {s["source"] for chain in self.chains for s in chain}
+            if bool(self.chains[0]) != bool(self.chains[1]):
+                hits.sort(key=lambda hit: hit[1] != "free" or hit[0]["source"] in selected)
+            mode = self.auto_side(hits[0][0]["source"])
         if self.manual and mode in (0, 1):
             # When the two sides coincide, prefer the other panel over
             # toggling off the first selection.
@@ -796,9 +812,20 @@ class Editor:
         )
         note = "沿虚线核对两端。蓝橙线重合时，\n橙线会显示在蓝线中间。"
         if self.manual:
-            note = "左键选蓝边，右键选橙边，可连选。\n紫色为候选，Shift 点击可拆除。\n重合边可在裁片设置中限定选片。"
-            if self.mode.get() == 3:
+            mode = self.mode.get()
+            if mode == AUTO:
+                if not a or not b:
+                    self.sums.config(text="左键点击另一块裁片的对应边" if a or b else "左键点击第一条红边")
+                note = "左键依次点两边，按 Enter 确认。\n一对多时，先点长边，再依次点短边。\n再点已选边可取消，紫色为候选。"
+            elif mode in (0, 1):
+                color = "蓝" if mode == 0 else "橙"
+                note = f"左键连续选{color}边，右键选橙边。\n点击「自动配对」可恢复自动选色。"
+            elif mode == 2:
+                note = "点击红边上的切分位置，再确认长度。"
+            elif mode == 3:
                 note = "先选下摆位置，再点击要留作开口的边。"
+            else:
+                note = "点击绿边或灰边，拆除对应缝线或下摆。"
         if a and b and self.over_limit(a, b):
             self.sums.config(fg="#ab4815")
             fix = cap_fix(self.g, self.state, dict(a=self.chains[0], b=self.chains[1]))
@@ -863,7 +890,7 @@ def choose_board(roots, source, reader):
             x, y, x + 275, y + 180, fill="white", outline="#bed1dc", tags=tag
         )
         draw = reader(root)
-        shapes = [flatten(draw(el)) for el in root]
+        shapes = [flatten(draw(el)) for el in root if el.tag.endswith("}path")]
         xs, ys = zip(*(point for pts in shapes for point in pts))
         scale = min(245 / max(1, max(xs) - min(xs)), 122 / max(1, max(ys) - min(ys)))
         cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
@@ -875,7 +902,7 @@ def choose_board(roots, source, reader):
         c.create_text(
             x + 135,
             y + 157,
-            text=f"第 {root.get('data-artboard')} 页 · {root.get('data-layer')} · {len(root)} 片",
+            text=f"第 {root.get('data-artboard')} 页 · {root.get('data-layer')} · {len(shapes)} 片",
             tags=tag,
         )
         c.tag_bind(tag, "<Button-1>", lambda e, r=root: select(r))

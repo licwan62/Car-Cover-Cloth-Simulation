@@ -152,6 +152,19 @@ class PairingTests(TestCase):
                 g.save(bad)
             self.assertEqual(g.path.read_bytes(), original)
 
+    def test_auto_side_for_multiple_inserts(self):
+        from scripts.illustrator.pair_editor import Editor
+
+        editor = Editor.__new__(Editor)
+        editor.g = svg.pattern_graph(document([(0, 0, 300, 300), (500, 0, 100, 100),
+                                               (500, 100, 100, 100), (500, 200, 100, 100)]))
+        editor.chains = [[], []]
+        for source, expected in ((1, 0), (2, 1), (3, 1), (4, 1)):
+            self.assertEqual(editor.auto_side(source), expected)
+            editor.chains[expected].append(graph.span(source, 0, 1))
+            self.assertEqual(editor.auto_side(source), expected)
+        self.assertEqual(list(map(editor.g.total, editor.chains)), [300, 300])
+
     def test_canvas_pair_undo_and_reopen(self):
         import tkinter as tk
         from scripts.illustrator.pair_editor import Editor
@@ -177,6 +190,14 @@ class PairingTests(TestCase):
 
             click(200, 100, 1)
             click(350, 100, 3)
+            expected = [list(chain) for chain in editor.chains]
+            editor.clear()
+            click(200, 100, 1)
+            click(350, 100, 1)
+            self.assertEqual(editor.chains, expected)
+            click(350, 100, 1)
+            self.assertEqual(editor.chains, [expected[0], []])
+            click(350, 100, 1)
             editor.join()
             self.assertEqual(len(editor.state["seams"]), 1)
             editor.undo()
