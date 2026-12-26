@@ -1,5 +1,15 @@
 # 跨设备接棒
 
+## 日常双击入口
+
+两台电脑都要安装 Python 3.11+、Git、Windows OpenSSH 客户端，配置好 Qsync 和能免交互登录的 SSH 别名 `qnap-nas`。可用 `ssh -o BatchMode=yes qnap-nas pwd` 验证。脚本优先查找 uv 的本机 Python，随后尝试 py 和 python。
+
+1. 保存文件后等 Qsync 完成，保持文件不变，双击根目录的 **一键收工同步.cmd** 或告诉 Codex “收工”。文件由 Qsync 传输。脚本在两端分别计算文件大小和 SHA-256，检查 Git 工作区及远端 main，在 NAS 项目目录的 `handoff/` 下新增收工记录并回读。记录包含设备名、时间、Git 提交、文件相对路径、大小、摘要和待核对状态，不含文件正文。
+2. 到另一台电脑，等 Qsync 下载完成，再双击 **一键开工检查.cmd** 或说“开工”。脚本对照当前 NAS 和上一份收工记录。首次没有记录、上次仍有问题、发现多出或缺少的文件、同名内容不同、疑似冲突、Git 不一致时都会提示。历史收工记录保留。
+3. 详细结果在 `output/handoff/<批次>/report.txt`。脚本不会自动保存、覆盖、删除文件、合并 Git 或上传改2。若检查失败，先查看报告里的具体错误。两台电脑应避免同时编辑，收工失败时请保留源机并在排除问题后重新收工。
+
+Qsync 进程和编辑器窗口标题只能提供提示，不能证明队列已清空或所有文档已保存。清单核对范围不包含 Git 忽略的其他目录。下方手动基线用于迁移核验，日常收工不会改写它。
+
 ## 文件归属
 
 | 内容 | 同步方式 | 新设备位置 |
@@ -15,6 +25,23 @@
 生产图纸保存到 PDF/、SVG/。SVG/缝纫版型 参与自动套车索引。PDF/归档 和 SVG/归档 保存迁移时仅在配对目录中找到的图纸副本，按来源保留路径。后续在 AI 或 blender 里生成的图纸需要另存到 PDF 或 SVG 后提交。源目录不由 Git 扫描。配置中的 config/automation/catalog_links.json 是人工确认结果，生成后应提交。output/automation/catalog.json 可重新生成。
 
 ## 源设备交班
+
+### 核对两端实际文件
+
+已将 NAS 的 illustrator 配到本机 illustrator 的旧设备，可保留原配对。在确认项目根目录不存在 AI 且 illustrator 内已有母版时，在项目根目录运行一次 `New-Item -ItemType Junction -Path .\AI -Target (Resolve-Path .\illustrator).Path`。两个入口指向同一份文件，删除任一入口下的文件都会影响原件。不要再配对联接。若两个目录各有独立母版，先保留两份并核对。
+
+保存并停止编辑，等待 Qsync 完成。在已配置 SSH 别名 qnap-nas 的电脑上，用 Python 3.11 以上运行以下命令。NAS 在本机磁盘上计算哈希，网络只回传清单。每次检测使用新文件名。
+
+~~~powershell
+$stamp = Get-Date -Format yyyyMMdd-HHmmss
+python -X utf8 scripts/tools/compare_qsync.py "output/handoff/$stamp.sha256" --nas
+~~~
+
+没有 SSH 时，两台电脑分别省略 `--nas` 生成清单，将两份清单放到同一台电脑，再运行 `python -X utf8 scripts/tools/compare_qsync.py output/handoff/A.sha256 output/handoff/B.sha256 --reuse`。本机安装了 uv 时可用 `& (uv python find)` 替代 python。
+
+此检查按相对路径和 SHA-256 比对两个目录，包含备份、缓存和临时稿，跳过 Qsync 内部目录、NAS 缩略图和系统桌面文件。返回 0 表示清单一致。出现差异时核对仅一端存在的文件，内容冲突时另存两份再决定保留版本。只在两台电脑 Git 提交及工作区也一致、两份清单对应同一批保存内容时交接。隐藏的 .bak 目录要单独检查，不能用刷新旧清单代替补齐文件。
+
+### 更新生产源文件基线
 
 1. 保存并关闭正在编辑的母版、工程，等待自动套车任务完成。检查 Qsync 两个配对均已同步，无冲突、无待上传项。保留源设备副本直到新设备通过检查。
 2. 当母版或场景有变化时，在项目根目录执行以下命令。只在确认源文件完整的设备上使用 --snapshot，检查清单差异，尤其注意意外删除。
